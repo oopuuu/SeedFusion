@@ -62,17 +62,14 @@ A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick 
 **Distribution**: Releases ship only this one modified file, packaged as `kaiHEN-20261208.1-hen-main-exfat-fix.zip` with the path `kaihen/bin/hen/main` inside — the patched hen `main` (319,201 bytes, SHA-256 `AF6B4900FF3E24DAD53A6808BA8F9BEFE88A3EEC05D0FFE2BA4825C83BCA1E36`), based on kaiHEN 20261208.1 + nx2-flow fork with only this fragmented-exFAT read fix — plus a `使用说明.txt`.
 
 **⚠️ This project ships no all-in-one bundle — these three pieces must be used together**:
-1. **kaiHEN 20261208.1 (nx2-flow fork)** — download `kaihen-nx2-fork-20261208.1.zip` from the official nx2-flow Release:
-   - nx2-flow Release page: <https://github.com/Olmectron/nx2-flow/releases/tag/v0.8.2>
-   - nx2-flow repository: <https://github.com/Olmectron/nx2-flow>
-   - kaiHEN upstream repository: <https://github.com/Olmectron/kaihen>
-2. **nx2-flow 0.8.2** — download `nx2-flow-0.8.2.zip` from the same Release page and extract it to the SD card root.
-3. **The hen `main` modified by this project** — `kaiHEN-20261208.1-hen-main-exfat-fix.zip` on this page (based on kaiHEN 20261208.1 + nx2-flow fork, with only the fragmented-exFAT read fix).
+1. **kaiHEN 20261208.1 (base)** — download `kaiHEN-20261208.1.zip`: <https://github.com/SeanHeuc/kaihen/releases/tag/20261208.1>
+2. **nx2-flow fork (nx2-patched build on kaiHEN 20261208.1)** — download `kaihen-nx2-fork-20261208.1.zip`: <https://github.com/Olmectron/nx2-flow/releases/download/v0.8.2/kaihen-nx2-fork-20261208.1.zip> (extract to the SD card root to overwrite; nx2-flow project: <https://github.com/Olmectron/nx2-flow>)
+3. **The hen `main` modified by this project** — `kaiHEN-20261208.1-hen-main-exfat-fix.zip` on this page (based on **kaiHEN 20261208.1 + nx2-flow fork**, with only the fragmented-exFAT read fix; extract to the SD card root to overwrite `SD:/kaihen/bin/hen/main`).
 
 The first two provide nx2's RomFS redirection (running games straight from the drive); this file fixes slow reads on fragmented exFAT. **All three are required together** — installing only nx2-flow/kaiHEN without this file leaves USB games at ~3 MiB/s; using only this file without the first two gives you no nx2 redirection, so drive games cannot run.
 
 **How to install**:
-1. Install item 1 (kaiHEN 20261208.1 nx2-flow fork) and item 2 (nx2-flow 0.8.2) above first.
+1. Install item 1 (kaiHEN 20261208.1 base) first, then overwrite it with item 2 (`kaihen-nx2-fork-20261208.1.zip`, the nx2-flow fork).
 2. Back up `SD:/kaihen/bin/hen/main` on your SD card (rename it to `main.bak` or copy it to your PC).
 3. Extract `kaiHEN-20261208.1-hen-main-exfat-fix.zip` to the **root of your SD card**, which lands at `SD:/kaihen/bin/hen/main`, overwriting the original.
 4. **Fully power off and boot again** (not "Reload kaiHEN" and not just restarting the app) so the new hen takes effect.
@@ -84,7 +81,10 @@ The first two provide nx2's RomFS redirection (running games straight from the d
 
 - **Nintendo Switch 2** (the USB subsystem uses Switch 2's `usb:hs` service only; Switch 1 is not supported).
 - **kaiHEN 20261208.1 or newer** with a homebrew loader (hbmenu / ounceshell).
-- **Running from a USB drive** requires three pieces together: **kaiHEN 20261208.1 (nx2-flow fork) + nx2-flow 0.8.2 + the hen `main` modified by this project**. Get the first two from the official nx2-flow Release: <https://github.com/Olmectron/nx2-flow/releases/tag/v0.8.2> (download `kaihen-nx2-fork-20261208.1.zip` and `nx2-flow-0.8.2.zip`, extract to the SD card root). Then extract this project's `kaiHEN-20261208.1-hen-main-exfat-fix.zip` to the SD card root to overwrite `kaihen/bin/hen/main` (back up the original first) and **fully power off and boot again** — see "Focus: how we fixed slow USB game loading" above. All three are required.
+- **Running from a USB drive** requires three pieces together: **kaiHEN 20261208.1 base + nx2-flow fork build + the hen `main` modified by this project**.
+  - kaiHEN 20261208.1: <https://github.com/SeanHeuc/kaihen/releases/tag/20261208.1>
+  - nx2-flow fork: <https://github.com/Olmectron/nx2-flow/releases/download/v0.8.2/kaihen-nx2-fork-20261208.1.zip> (nx2-flow project: <https://github.com/Olmectron/nx2-flow>)
+  Install the kaiHEN 20261208.1 base and overwrite it with the nx2-flow fork first, then extract this project's `kaiHEN-20261208.1-hen-main-exfat-fix.zip` to the SD card root to overwrite `kaihen/bin/hen/main` (back up the original first) and **fully power off and boot again** — see "Focus: how we fixed slow USB game loading" above. **All three are required.**
 - USB drive layout: whole-drive volume, MBR or GPT, formatted FAT32 or exFAT; games live under `/games/<title id>/`.
 - Speed reference: bottom USB-C (USB 3.2) ≈ 86 MB/s; top USB-C (USB 2.0) / dock USB-A ≈ 15 MB/s. Use the bottom port for large games.
 
@@ -186,7 +186,7 @@ SD:/kaihen/layeredfs/usb-status.txt  # drive-run status / diagnostics
 |---|---|
 | Drive game fails to start | `SD:/kaihen/layeredfs/usb-status.txt`, `SD:/kaihen/layeredfs/status.txt` |
 | Convert / move / mount fails | `SD:/switch/seedswap/log.txt` |
-| It says kaiHEN is too old | kaiHEN is not the nx2 fork; install kaiHEN 20261208.1 + nx2-flow fork first |
+| It says kaiHEN is too old | kaiHEN is not the nx2 fork; install kaiHEN 20261208.1 and overwrite it with the nx2-flow fork (`kaihen-nx2-fork-20261208.1.zip`) |
 | USB games load slowly / stutter | Extract `kaiHEN-20261208.1-hen-main-exfat-fix.zip` from Releases to the SD card root to overwrite `kaihen/bin/hen/main` and fully reboot |
 | Drive not detected | Try the bottom USB-C port; check MBR/GPT/superfloppy and FAT32/exFAT |
 | Console freezes when changing controllers with mods | Check `applet guard` in `SD:/kaihen/seedswap-sig-status.txt` |
@@ -243,8 +243,8 @@ SeedFusion is built in the GPL-2.0 ecosystem; the full source is in this reposit
 
 ### Upstreams
 - Conversion backend upstream: <https://github.com/Hinoaaaaaf212/SeedSwap> (GPL-2.0). Conversion logic tracks it, **aligned with SeedSwap 1.10.1**; if a conversion problem also happens there, it likely comes from upstream. This repository focuses on the UI, touch, USB I/O, mods/saves and the Chinese/English switch.
-- kaiHEN: <https://github.com/Olmectron/kaiHEN> (GPL-2.0)
-- nx2-flow: <https://github.com/Olmectron/nx2-flow>
+- kaiHEN 20261208.1 base: <https://github.com/SeanHeuc/kaihen/releases/tag/20261208.1> (upstream <https://github.com/Olmectron/kaihen>, GPL-2.0)
+- nx2-flow / nx2-flow fork: <https://github.com/Olmectron/nx2-flow> (fork zip <https://github.com/Olmectron/nx2-flow/releases/download/v0.8.2/kaihen-nx2-fork-20261208.1.zip>)
 - libhaze: <https://github.com/neofaucheur/libhaze>
 
 ---
