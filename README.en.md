@@ -237,7 +237,8 @@ SeedFusion is built in the GPL-2.0 ecosystem; the full source is in this reposit
 | **libhaze** (neofaucheur) | GPL-2.0 | MTP responder: `haze::PtpResponder`, `haze::AsyncUsbServer`, `haze::FileSystemProxyImpl`, file callbacks (create/write/read/close session) for the PC drop drive |
 | **libnx** (devkitPro) | ISC/Zlib | Console service wrappers: `fs`, the `usb:hs` domain (OpenClientSession / QueryAvailableInterface / AcquireInterface / BindBuffer), `hid` touch, `pad` / `applet`, threads and mutexes |
 | **libounce** | provided with kaiHEN | Switch 2 runtime, graphics/input init and NRO loader specs |
-| **kaiHEN / nx2-flow** (Olmectron) | GPL-2.0 / MIT | Runtime and RomFS redirection (reads `nx2.ini`, maps a host's RomFS to `usb:/games/<id>/romfs.bin`). This project modifies `usbms/usbms.c` to build an extent table with `CREATE_LINKMAP` for fragmented exFAT files, fixing slow USB game reads; it is distributed as a single file |
+| **kaiHEN** (ouncebrew; 20261208.1 base from SeanHeuc/kaihen) | GPL-2.0 | Runtime. This project modifies `usbms/usbms.c` to build an extent table with `CREATE_LINKMAP` for fragmented exFAT files, fixing slow USB game reads; it is distributed as a single file |
+| **nx2-flow** (Olmectron) | GPL-2.0 / MIT | RomFS redirection (reads `nx2.ini`, maps a host's RomFS to `usb:/games/<id>/romfs.bin`); the nx2-flow fork package provides the nx2 changes on top of kaiHEN 20261208.1 |
 | **FatFs** (ChaN) | FatFs License | FAT32/exFAT access: `f_mount`, `f_open`, `f_read`, `f_write`, `f_stat`, `f_mkdir`, `f_unlink`, `f_rename`, over `diskio` wired to the in-house USB mass-storage driver (Bulk-Only/SCSI) |
 | **zstd** (with zstd-zbic) | BSD-3-Clause / MIT | Decompressing zstd blocks in NSP/NUP: `ZSTD_createDStream`, `ZSTD_initDStream`, `ZSTD_decompressStream`, `ZSTD_decompressDCtx`, ... |
 | **zlib** | Zlib | Compression helpers: `deflateInit2` / `deflate` / `deflateEnd` and stb's internal zlib decoding |
@@ -248,7 +249,7 @@ SeedFusion is built in the GPL-2.0 ecosystem; the full source is in this reposit
 
 ### Upstreams
 - Conversion backend upstream: <https://github.com/Hinoaaaaaf212/SeedSwap> (GPL-2.0). Conversion logic tracks it, **aligned with SeedSwap 1.10.1**; if a conversion problem also happens there, it likely comes from upstream. This repository focuses on the UI, touch, USB I/O, mods/saves and the Chinese/English switch.
-- kaiHEN 20261208.1 base: <https://github.com/SeanHeuc/kaihen/releases/tag/20261208.1> (upstream <https://github.com/Olmectron/kaihen>, GPL-2.0)
+- kaiHEN 20261208.1 base: <https://github.com/SeanHeuc/kaihen/releases/tag/20261208.1> (upstream <https://github.com/ouncebrew/kaihen>, GPL-2.0; SeanHeuc/kaihen is a fork of ouncebrew/kaihen)
 - nx2-flow / nx2-flow fork: <https://github.com/Olmectron/nx2-flow> (fork zip <https://github.com/Olmectron/nx2-flow/releases/download/v0.8.2/kaihen-nx2-fork-20261208.1.zip>)
 - libhaze: <https://github.com/neofaucheur/libhaze>
 
@@ -257,13 +258,15 @@ SeedFusion is built in the GPL-2.0 ecosystem; the full source is in this reposit
 ## 11. License
 
 - This project: **GPL-2.0-only**, see [LICENSE](LICENSE).
-- `kaiHEN-20261208.1-hen-main-exfat-fix.zip` in Releases (containing `kaihen/bin/hen/main`) is a single modified binary of kaiHEN (GPL-2.0, <https://github.com/Olmectron/kaihen>), distributed under GPL-2.0; for source see the upstream repository and the `usbms/usbms.c` change described above.
+- `kaiHEN-20261208.1-hen-main-exfat-fix.zip` in Releases (containing `kaihen/bin/hen/main`) is a single modified binary of kaiHEN (GPL-2.0, upstream <https://github.com/ouncebrew/kaihen>, 20261208.1 base from <https://github.com/SeanHeuc/kaihen>), distributed under GPL-2.0; for source see the upstream repository and the `usbms/usbms.c` change described above.
 - If you redistribute builds of this project, keep this license, the upstream licenses and source links, and comply with GPL-2.0.
 
 ## Credits
 
 - SeedSwap upstream author and community (Hinoaaaaaf212/SeedSwap)
-- Olmectron (kaiHEN, nx2-flow)
+- ouncebrew (kaiHEN upstream)
+- SeanHeuc (kaiHEN 20261208.1 base)
+- Olmectron (nx2-flow)
 - neofaucheur (libhaze)
 - ChaN (FatFs)
 - devkitPro / libnx community
