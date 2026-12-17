@@ -4,7 +4,12 @@
 
 **中文: [README.md](README.md)**
 
-A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick one already on the card → it is converted into your game library → switch games from the library with one tap.** Games can also live on a USB drive and run straight from it through kaiHEN. The UI switches between **Chinese and English instantly** with the **`中 / EN`** button at the top right — completely offline, no network calls.
+A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick one already on the card → it is converted into your game library → switch games from the library with one tap.** Games can also live on a USB drive and run straight from it through kaiHEN. The UI switches between **Chinese and English instantly**.
+
+None of these features is fusion for its own sake — they exist for one purpose: **solving the pain of a small SD card.**
+At first the internal SD card was getting fuller and fuller, but installing a game needed twice the space — so **MTP instant conversion** was born: it only needs room for one copy of the game on your SD card to convert it into the library.
+That still wasn't enough capacity, so **USB mounting** was born; its biggest win is that most large games can be played as long as your external HDD / USB drive isn't terrible.
+The other small features and the file manager were made along the way once we had an external drive attached, just to make things convenient.
 
 > SeedFusion 1.0.0 is the successor of SeedSwap-MTP: a rewritten touch-first UI, file manager, Mods page, Home page tools and built-in Chinese/English switching. A few internal paths and logs still say `seedswap` to stay compatible with existing data directories.
 >
