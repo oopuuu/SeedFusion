@@ -65,11 +65,22 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 
 **发布方式**：Releases 只提供这一个修改过的文件，打包为 `kaiHEN-20261208.1-hen-main-exfat-fix.zip`，压缩包内路径为 `kaihen/bin/hen/main`（即改好的 hen `main`，319,201 字节，SHA-256 `AF6B4900FF3E24DAD53A6808BA8F9BEFE88A3EEC05D0FFE2BA4825C83BCA1E36`，基于 kaiHEN 20261208.1 + nx2-flow fork，仅替换了 exFAT 碎片读取这一处），并附带 `使用说明.txt`。
 
+**⚠️ 本项目不提供整合包，以下三样必须一起配合才能用**：
+1. **kaiHEN 20261208.1（nx2-flow fork 版）** —— 从 nx2-flow 官方 Release 下载 `kaihen-nx2-fork-20261208.1.zip`：
+   - nx2-flow Release 页面：<https://github.com/Olmectron/nx2-flow/releases/tag/v0.8.2>
+   - nx2-flow 仓库：<https://github.com/Olmectron/nx2-flow>
+   - kaiHEN 上游仓库：<https://github.com/Olmectron/kaihen>
+2. **nx2-flow 0.8.2** —— 同一 Release 页面下载 `nx2-flow-0.8.2.zip`，解压到 SD 卡根目录。
+3. **本项目修改过的 hen `main`** —— 本页的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip`（在 kaiHEN 20261208.1 + nx2-flow fork 的基础上仅修复 exFAT 碎片读取）。
+
+前两者提供 nx2 的 RomFS 重定向环境（从 U 盘直跑游戏），本文件负责修复碎片 exFAT 读取慢；**三者缺一不可**——只装 nx2-flow/kaiHEN 不换本文件，U 盘游戏仍然只有约 3 MiB/s；只换本文件不装前两者，则没有 nx2 重定向环境，无法从 U 盘直跑。
+
 **使用方法**：
-1. 先备份 SD 卡上的 `SD:/kaihen/bin/hen/main`（改名为 `main.bak` 或拷到电脑）。
-2. 把下载的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip` **解压到 SD 卡根目录**，解压后路径为 `SD:/kaihen/bin/hen/main`，覆盖原文件。
-3. **完全关机再开机**（不是 Reload kaiHEN，也不是仅重启软件），让新的 hen 生效。
-4. 从 U 盘启动游戏；可查看 `SD:/kaihen/layeredfs/usb-status.txt`，出现 `usbms: a file of N runs ... read straight from the drive` 即表示碎片文件已走区段表直读。
+1. 先装好上面第 1 项（kaiHEN 20261208.1 nx2-flow fork）和第 2 项（nx2-flow 0.8.2）。
+2. 先备份 SD 卡上的 `SD:/kaihen/bin/hen/main`（改名为 `main.bak` 或拷到电脑）。
+3. 把下载的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip` **解压到 SD 卡根目录**，解压后路径为 `SD:/kaihen/bin/hen/main`，覆盖原文件。
+4. **完全关机再开机**（不是 Reload kaiHEN，也不是仅重启软件），让新的 hen 生效。
+5. 从 U 盘启动游戏；可查看 `SD:/kaihen/layeredfs/usb-status.txt`，出现 `usbms: a file of N runs ... read straight from the drive` 即表示碎片文件已走区段表直读。
 
 ---
 
@@ -77,9 +88,11 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 
 - **Switch 2**（U 盘子系统仅支持 Switch 2 的 `usb:hs` 服务，Switch 1 不适用）。
 - **kaiHEN 20261208.1 或更新版本**，并已安装自制加载环境（hbmenu / ounceshell）。
-- **U 盘直跑**需要带 **nx2** 改动的 kaiHEN（kaiHEN 20261208.1 + nx2-flow fork）。如果还想解决 U 盘游戏读取慢，
-  把 Releases 里的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip` 解压到 SD 卡根目录覆盖 `kaihen/bin/hen/main`（先备份原文件），
-  然后**完全关机再开机**，详见上方「重点：我们如何解决 U 盘运行游戏慢」。
+- **U 盘直跑**需要三样一起配合：**kaiHEN 20261208.1（nx2-flow fork 版）+ nx2-flow 0.8.2 + 本项目修改过的 hen `main`**。
+  前两者从 nx2-flow 官方 Release 获取：<https://github.com/Olmectron/nx2-flow/releases/tag/v0.8.2>
+  （下载 `kaihen-nx2-fork-20261208.1.zip` 与 `nx2-flow-0.8.2.zip`，解压到 SD 卡根目录）。
+  然后运行本项目 `kaiHEN-20261208.1-hen-main-exfat-fix.zip`，把其中的 `kaihen/bin/hen/main` 解压到 SD 卡根目录覆盖原文件（先备份），
+  再**完全关机再开机**，详见上方「重点：我们如何解决 U 盘运行游戏慢」。三者缺一不可。
 - U 盘分区：整盘一个卷（无分区表）、MBR、GPT 均可，文件系统 FAT32 / exFAT；游戏放在 `/games/<title id>/`。
 - 速度参考：主机底部 USB-C（USB 3.2）约 86 MB/s；上方 USB-C（USB 2.0）/ 底座 USB-A 约 15 MB/s。大游戏建议插底部接口。
 
