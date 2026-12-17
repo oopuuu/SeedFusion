@@ -1,7 +1,5 @@
 # SeedFusion v1.0.0
 
-**作者 / Author: Yunwo**
-
 **English: [README.en.md](README.en.md)**
 
 Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自动转换进游戏库 → 在库里一键换游戏**，
@@ -65,7 +63,7 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 
 1. 到 [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest) 下载 `seedfusion1.nro`。
 2. 放到 `SD:/switch/seedfusion1.nro`（`switch/` 下任意子目录均可，hbmenu 能扫描到）。
-3. 主页 → 相册 / hbmenu → 运行 **SeedFusion**。
+3. 主页 → hbmenu → 运行 **SeedFusion**。
 4. 需要 U 盘直跑时，用 **kaihen-updater** 安装 Release 里的 `kaiHEN-20261208.1-nx2flow-exfat-fix.zip`。
 
 > 数据目录沿用 `SD:/switch/seedswap/`，旧版本的数据（`games/`、`saves/`、`backups/`）可直接沿用，无需清空。
