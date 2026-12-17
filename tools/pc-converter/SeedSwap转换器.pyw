@@ -735,6 +735,7 @@ def build_exefs_nsp(files: dict[str, bytes], game_npdm: bytes, host: bytes, prog
     return img + bytes(target - len(img)), target
 
 
+
 # ------------------------------------------------------------------ 校验
 
 
