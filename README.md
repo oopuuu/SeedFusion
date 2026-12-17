@@ -63,11 +63,11 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 | USB 命令数 | 约 17.3 万 | **约 1.75 万** |
 | 实机体验 | 明显卡顿 | 《马里奥赛车世界》《辐射 4》均非常流畅 |
 
-**发布方式**：Releases 只提供一个修改过的文件 `kaiHEN-20261208.1-hen-main-exfat-fix`（即改好的 hen `main`，319,201 字节，SHA-256 `AF6B4900FF3E24DAD53A6808BA8F9BEFE88A3EEC05D0FFE2BA4825C83BCA1E36`，基于 kaiHEN 20261208.1 + nx2-flow fork，仅替换了 exFAT 碎片读取这一处）。
+**发布方式**：Releases 只提供这一个修改过的文件，打包为 `kaiHEN-20261208.1-hen-main-exfat-fix.zip`，压缩包内路径为 `kaihen/bin/hen/main`（即改好的 hen `main`，319,201 字节，SHA-256 `AF6B4900FF3E24DAD53A6808BA8F9BEFE88A3EEC05D0FFE2BA4825C83BCA1E36`，基于 kaiHEN 20261208.1 + nx2-flow fork，仅替换了 exFAT 碎片读取这一处），并附带 `使用说明.txt`。
 
 **使用方法**：
 1. 先备份 SD 卡上的 `SD:/kaihen/bin/hen/main`（改名为 `main.bak` 或拷到电脑）。
-2. 把下载的文件改名为 `main`，覆盖 `SD:/kaihen/bin/hen/main`。
+2. 把下载的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip` **解压到 SD 卡根目录**，解压后路径为 `SD:/kaihen/bin/hen/main`，覆盖原文件。
 3. **完全关机再开机**（不是 Reload kaiHEN，也不是仅重启软件），让新的 hen 生效。
 4. 从 U 盘启动游戏；可查看 `SD:/kaihen/layeredfs/usb-status.txt`，出现 `usbms: a file of N runs ... read straight from the drive` 即表示碎片文件已走区段表直读。
 
@@ -78,7 +78,7 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 - **Switch 2**（U 盘子系统仅支持 Switch 2 的 `usb:hs` 服务，Switch 1 不适用）。
 - **kaiHEN 20261208.1 或更新版本**，并已安装自制加载环境（hbmenu / ounceshell）。
 - **U 盘直跑**需要带 **nx2** 改动的 kaiHEN（kaiHEN 20261208.1 + nx2-flow fork）。如果还想解决 U 盘游戏读取慢，
-  用 Releases 里的 `kaiHEN-20261208.1-hen-main-exfat-fix` 替换 `SD:/kaihen/bin/hen/main`（先备份原文件），
+  把 Releases 里的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip` 解压到 SD 卡根目录覆盖 `kaihen/bin/hen/main`（先备份原文件），
   然后**完全关机再开机**，详见上方「重点：我们如何解决 U 盘运行游戏慢」。
 - U 盘分区：整盘一个卷（无分区表）、MBR、GPT 均可，文件系统 FAT32 / exFAT；游戏放在 `/games/<title id>/`。
 - 速度参考：主机底部 USB-C（USB 3.2）约 86 MB/s；上方 USB-C（USB 2.0）/ 底座 USB-A 约 15 MB/s。大游戏建议插底部接口。
@@ -90,7 +90,7 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 1. 到 [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest) 下载 `seedfusion1.nro`。
 2. 放到 `SD:/switch/seedfusion1.nro`（`switch/` 下任意子目录均可，hbmenu 能扫描到）。
 3. 主页 → hbmenu → 运行 **SeedFusion**。
-4. 需要 U 盘直跑 / 修复 U 盘读速时：把 Release 里的 `kaiHEN-20261208.1-hen-main-exfat-fix` 改名为 `main`，覆盖 `SD:/kaihen/bin/hen/main`（先备份原文件），再完全关机重启。
+4. 需要 U 盘直跑 / 修复 U 盘读速时：把 Release 里的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip` 解压到 SD 卡根目录（内含 `kaihen/bin/hen/main`，先备份原文件），再完全关机重启。
 
 **Releases 里各附件说明**：
 
@@ -99,7 +99,7 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 | `SeedFusion-v1.0.0.zip` | **软件 + 免责协议 + README 整合包**：解压后把 `seedfusion1.nro` 放进 `SD:/switch/` |
 | `seedfusion1.nro` | 单独的主程序（与上面 zip 里的相同） |
 | `SeedFusion-PC-Converter-v1.1.zip` | **PC 端转换器**（Windows，`.pyw` + 使用说明）：在电脑上把 `.nup` 转成 `games/<id>/`，只支持 SeedFusion 库格式，拷到 `SD:/switch/seedswap/games/` 或 U 盘根目录 `games/` |
-| `kaiHEN-20261208.1-hen-main-exfat-fix` | **唯一修改过的 kaiHEN 文件**（hen 的 `main`），修复 U 盘游戏读取慢；改名 `main` 覆盖 `SD:/kaihen/bin/hen/main` 后完全关机重启。不再提供整包 kaiHEN |
+| `kaiHEN-20261208.1-hen-main-exfat-fix.zip` | **唯一修改过的 kaiHEN 文件**（压缩包内为 `kaihen/bin/hen/main`），修复 U 盘游戏读取慢；解压到 SD 卡根目录覆盖后完全关机重启。不再提供整包 kaiHEN |
 
 > 数据目录沿用 `SD:/switch/seedswap/`，旧版本的数据（`games/`、`saves/`、`backups/`）可直接沿用，无需清空。
 
@@ -182,7 +182,7 @@ SD:/kaihen/layeredfs/usb-status.txt  # 从 U 盘运行时的状态与排障信�
 | 从 U 盘运行提示无法启动 | `SD:/kaihen/layeredfs/usb-status.txt`、`SD:/kaihen/layeredfs/status.txt` |
 | 转换 / 搬运 / 挂载失败 | `SD:/switch/seedswap/log.txt` |
 | 提示 kaiHEN 需要更新 | 当前 kaiHEN 不是 nx2 fork，需先装 kaiHEN 20261208.1 + nx2-flow fork |
-| U 盘游戏读取慢 / 卡顿 | 用 Release 里的 `kaiHEN-20261208.1-hen-main-exfat-fix` 替换 `SD:/kaihen/bin/hen/main` 并完全关机重启 |
+| U 盘游戏读取慢 / 卡顿 | 把 Release 里的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip` 解压到 SD 卡根目录覆盖 `kaihen/bin/hen/main` 并完全关机重启 |
 | U 盘不识别 | 换底部 USB-C 口；确认分区为 MBR/GPT/整盘卷，文件系统 FAT32 或 exFAT |
 | 装了模组后换手柄卡死 | 查看 `SD:/kaihen/seedswap-sig-status.txt` 的 `applet guard` 状态 |
 | 界面显示 `?` | 预渲染字库只包含 GB2312 一级汉字及常用字符，生僻字/部分繁体可能缺字 |
@@ -247,7 +247,7 @@ SeedFusion 基于 GPL-2.0 生态构建，完整源码位于本仓库（`source/`
 ## 十一、许可证
 
 - 本项目：**GPL-2.0-only**，全文见 [LICENSE](LICENSE)。
-- Releases 中的 `kaiHEN-20261208.1-hen-main-exfat-fix` 是 kaiHEN（GPL-2.0，<https://github.com/Olmectron/kaihen>）修改后的单个二进制文件，遵循 GPL-2.0；对应源码请以上游仓库及本说明所述 `usbms/usbms.c` 改动为准。
+- Releases 中的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip`（内含 `kaihen/bin/hen/main`）是 kaiHEN（GPL-2.0，<https://github.com/Olmectron/kaihen>）修改后的单个二进制文件，遵循 GPL-2.0；对应源码请以上游仓库及本说明所述 `usbms/usbms.c` 改动为准。
 - 如果你再分发本项目的产物，请保留本许可证、上游许可证与源码地址，并遵守 GPL-2.0 的开源义务。
 
 ## 致谢

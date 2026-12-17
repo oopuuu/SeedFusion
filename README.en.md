@@ -59,11 +59,11 @@ A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick 
 | USB commands | ~173,000 | **~17,500** |
 | Real-device feel | clearly stuttering | Mario Kart World and Fallout 4 both run very smoothly |
 
-**Distribution**: Releases ship only one modified file, `kaiHEN-20261208.1-hen-main-exfat-fix` — the patched hen `main` (319,201 bytes, SHA-256 `AF6B4900FF3E24DAD53A6808BA8F9BEFE88A3EEC05D0FFE2BA4825C83BCA1E36`), based on kaiHEN 20261208.1 + nx2-flow fork with only this fragmented-exFAT read fix.
+**Distribution**: Releases ship only this one modified file, packaged as `kaiHEN-20261208.1-hen-main-exfat-fix.zip` with the path `kaihen/bin/hen/main` inside — the patched hen `main` (319,201 bytes, SHA-256 `AF6B4900FF3E24DAD53A6808BA8F9BEFE88A3EEC05D0FFE2BA4825C83BCA1E36`), based on kaiHEN 20261208.1 + nx2-flow fork with only this fragmented-exFAT read fix — plus a `使用说明.txt`.
 
 **How to install**:
 1. Back up `SD:/kaihen/bin/hen/main` on your SD card (rename it to `main.bak` or copy it to your PC).
-2. Rename the downloaded file to `main` and overwrite `SD:/kaihen/bin/hen/main`.
+2. Extract `kaiHEN-20261208.1-hen-main-exfat-fix.zip` to the **root of your SD card**, which lands at `SD:/kaihen/bin/hen/main`, overwriting the original.
 3. **Fully power off and boot again** (not "Reload kaiHEN" and not just restarting the app) so the new hen takes effect.
 4. Launch a game from the USB drive; in `SD:/kaihen/layeredfs/usb-status.txt` you should see `usbms: a file of N runs ... read straight from the drive`.
 
@@ -73,7 +73,7 @@ A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick 
 
 - **Nintendo Switch 2** (the USB subsystem uses Switch 2's `usb:hs` service only; Switch 1 is not supported).
 - **kaiHEN 20261208.1 or newer** with a homebrew loader (hbmenu / ounceshell).
-- **Running from a USB drive** additionally requires kaiHEN with the **nx2** change (kaiHEN 20261208.1 + nx2-flow fork). To also fix slow USB reads, replace `SD:/kaihen/bin/hen/main` with `kaiHEN-20261208.1-hen-main-exfat-fix` from Releases (back up the original first) and **fully power off and boot again** — see "Focus: how we fixed slow USB game loading" above.
+- **Running from a USB drive** additionally requires kaiHEN with the **nx2** change (kaiHEN 20261208.1 + nx2-flow fork). To also fix slow USB reads, extract `kaiHEN-20261208.1-hen-main-exfat-fix.zip` from Releases to the SD card root to overwrite `kaihen/bin/hen/main` (back up the original first) and **fully power off and boot again** — see "Focus: how we fixed slow USB game loading" above.
 - USB drive layout: whole-drive volume, MBR or GPT, formatted FAT32 or exFAT; games live under `/games/<title id>/`.
 - Speed reference: bottom USB-C (USB 3.2) ≈ 86 MB/s; top USB-C (USB 2.0) / dock USB-A ≈ 15 MB/s. Use the bottom port for large games.
 
@@ -84,7 +84,7 @@ A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick 
 1. Download `seedfusion1.nro` from [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest).
 2. Copy it to `SD:/switch/seedfusion1.nro` (any subfolder under `switch/` is fine).
 3. Home menu → Album / hbmenu → run **SeedFusion**.
-4. For running from a USB drive / fixing slow USB reads: rename `kaiHEN-20261208.1-hen-main-exfat-fix` from the release to `main`, overwrite `SD:/kaihen/bin/hen/main` (back up the original first), then fully power off and reboot.
+4. For running from a USB drive / fixing slow USB reads: extract `kaiHEN-20261208.1-hen-main-exfat-fix.zip` from the release to the SD card root (it contains `kaihen/bin/hen/main`; back up the original first), then fully power off and reboot.
 
 **What is in the Releases page**:
 
@@ -93,7 +93,7 @@ A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick 
 | `SeedFusion-v1.0.0.zip` | **Software + disclaimer + README bundle**: unzip and put `seedfusion1.nro` into `SD:/switch/` |
 | `seedfusion1.nro` | The standalone main NRO (same file as inside the zip) |
 | `SeedFusion-PC-Converter-v1.1.zip` | **PC-side converter** (Windows, `.pyw` + instructions): converts `.nup` to `games/<id>/` on your PC; supports the SeedFusion library format only; copy to `SD:/switch/seedswap/games/` or `<drive>/games/` |
-| `kaiHEN-20261208.1-hen-main-exfat-fix` | **The only modified kaiHEN file** (hen `main`) that fixes slow USB game reads; rename to `main`, overwrite `SD:/kaihen/bin/hen/main`, then fully power off and boot. The full kaiHEN bundle is no longer shipped |
+| `kaiHEN-20261208.1-hen-main-exfat-fix.zip` | **The only modified kaiHEN file** (contains `kaihen/bin/hen/main`) that fixes slow USB game reads; extract to the SD card root to overwrite, then fully power off and boot. The full kaiHEN bundle is no longer shipped |
 
 > The data directory stays `SD:/switch/seedswap/`; existing `games/`, `saves/` and `backups/` are reused as-is.
 
@@ -176,7 +176,7 @@ SD:/kaihen/layeredfs/usb-status.txt  # drive-run status / diagnostics
 | Drive game fails to start | `SD:/kaihen/layeredfs/usb-status.txt`, `SD:/kaihen/layeredfs/status.txt` |
 | Convert / move / mount fails | `SD:/switch/seedswap/log.txt` |
 | It says kaiHEN is too old | kaiHEN is not the nx2 fork; install kaiHEN 20261208.1 + nx2-flow fork first |
-| USB games load slowly / stutter | Replace `SD:/kaihen/bin/hen/main` with `kaiHEN-20261208.1-hen-main-exfat-fix` from Releases and fully reboot |
+| USB games load slowly / stutter | Extract `kaiHEN-20261208.1-hen-main-exfat-fix.zip` from Releases to the SD card root to overwrite `kaihen/bin/hen/main` and fully reboot |
 | Drive not detected | Try the bottom USB-C port; check MBR/GPT/superfloppy and FAT32/exFAT |
 | Console freezes when changing controllers with mods | Check `applet guard` in `SD:/kaihen/seedswap-sig-status.txt` |
 | Characters show as `?` | The pre-rendered font covers GB2312 level-1 Hanzi and common characters only |
@@ -241,7 +241,7 @@ SeedFusion is built in the GPL-2.0 ecosystem; the full source is in this reposit
 ## 11. License
 
 - This project: **GPL-2.0-only**, see [LICENSE](LICENSE).
-- `kaiHEN-20261208.1-hen-main-exfat-fix` in Releases is a single modified binary of kaiHEN (GPL-2.0, <https://github.com/Olmectron/kaihen>), distributed under GPL-2.0; for source see the upstream repository and the `usbms/usbms.c` change described above.
+- `kaiHEN-20261208.1-hen-main-exfat-fix.zip` in Releases (containing `kaihen/bin/hen/main`) is a single modified binary of kaiHEN (GPL-2.0, <https://github.com/Olmectron/kaihen>), distributed under GPL-2.0; for source see the upstream repository and the `usbms/usbms.c` change described above.
 - If you redistribute builds of this project, keep this license, the upstream licenses and source links, and comply with GPL-2.0.
 
 ## Credits
