@@ -1,0 +1,13 @@
+FatFs R0.16, patch 3, by ChaN.
+Upstream: https://elm-chan.org/fsw/ff/
+Mirror: https://github.com/abbrev/fatfs/tree/ab992fcf2926b8a1ee3f0a8f9cefb6584174100d
+The vendored files are unchanged. USB Tool uses its own source/ffconf.h.
+See LICENSE.txt for the FatFs license.
+
+SHA-256 of the vendored files:
+ebe1f68592b3f51a9ee92dba97b5a0512fa61c48989b169fbe19e6071ffd6646  ff.c
+42920ae4d6080bfc2a72d92a9969b5e94eeaff070e5e71d90da9ab6d7d8e158e  ff.h
+86cd4710c0968f0335e631ad440f90f5d3e92aa10d9bac6981533a32fd8e87c2  ffunicode.c
+1c2b29f53e061c55d43b2e412c3a61320b2621bac7561a05e275514baa44785a  diskio.h
+2576183a3e1c2d2f4b3628a7ef93c2f937879698abdd6d554dd718e79062e079  LICENSE.txt
+f3645300ebcebcd7a7e0c35035133db697e325d0ad163a549b5ec943f6688883  00history.txt

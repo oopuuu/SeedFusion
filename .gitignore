@@ -1,0 +1,8 @@
+build/
+*.nro
+*.o
+
+*.bak
+external/usbhsfs/
+
+standin/build-lang/

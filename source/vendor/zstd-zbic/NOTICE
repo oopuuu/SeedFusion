@@ -1,0 +1,6 @@
+Zstandard with ZBIC support (zstd.inc), from Atmosphere-NX/Atmosphere, unchanged:
+https://github.com/Atmosphere-NX/Atmosphere/blob/6b0c077b4c608a3a2ee712b8dc35fee87ceb62e8/libraries/libstratosphere/source/util/zstd.inc
+SHA-256 4cd9bf41ead4f59b0380a5668b9b018010f5a7a893a2948e0ab84e1653a08b38
+Original Zstandard: Copyright Meta Platforms, Inc. and affiliates (BSD-3-Clause or GPL-2.0).
+Atmosphere's changes and this copy are GPL-2.0; see COPYING.
+SeedSwap uses it only to decode Switch 2 code files (source/zbic.c).
