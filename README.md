@@ -242,7 +242,8 @@ SeedFusion 基于 GPL-2.0 生态构建，完整源码位于本仓库（`source/`
 | **libhaze**（neofaucheur） | GPL-2.0 | MTP 协议响应端：`haze::PtpResponder`、`haze::AsyncUsbServer`、`haze::FileSystemProxyImpl`、文件回调（Create/Write/Read/Close Session）等，用于电脑投递盘 |
 | **libnx**（devkitPro） | ISC/Zlib | Switch 系统服务封装：`fs` 文件系统、`usb:hs` 域服务（OpenClientSession/QueryAvailableInterface/AcquireInterface/BindBuffer）、`hid` 触摸输入、`pad`/`applet`、线程与互斥量等 |
 | **libounce** | 随 kaiHEN 提供 | Switch 2 运行时环境、图形与输入初始化、NRO 加载规格 |
-| **kaiHEN / nx2-flow**（Olmectron） | GPL-2.0 / MIT | 运行时环境与 RomFS 重定向（读取 `nx2.ini` 将宿主 RomFS 指向 `usb:/games/<id>/romfs.bin`）。本项目修改了 `usbms/usbms.c`：用 `CREATE_LINKMAP` 为碎片 exFAT 文件建区段表，解决 U 盘游戏读取慢的问题，并以单个文件形式发布 |
+| **kaiHEN**（ouncebrew；20261208.1 底包来自 SeanHeuc/kaihen） | GPL-2.0 | 运行时环境。本项目修改了 `usbms/usbms.c`：用 `CREATE_LINKMAP` 为碎片 exFAT 文件建区段表，解决 U 盘游戏读取慢的问题，并以单个文件形式发布 |
+| **nx2-flow**（Olmectron） | GPL-2.0 / MIT | RomFS 重定向（读取 `nx2.ini` 将宿主 RomFS 指向 `usb:/games/<id>/romfs.bin`）；nx2-flow fork 包基于 kaiHEN 20261208.1 提供 nx2 改动 |
 | **FatFs**（ChaN） | FatFs License | 挂载 FAT32/exFAT 并访问 U 盘文件：`f_mount`、`f_open`、`f_read`、`f_write`、`f_stat`、`f_mkdir`、`f_unlink`、`f_rename` 等，经 `diskio` 对接自写 USB 大容量存储驱动（Bulk-Only/SCSI） |
 | **zstd**（含 zstd-zbic） | BSD-3-Clause / MIT | 解压 NSP/NUP 中的 zstd 压缩块：`ZSTD_createDStream`、`ZSTD_initDStream`、`ZSTD_decompressStream`、`ZSTD_decompressDCtx` 等 |
 | **zlib** | Zlib | 压缩与校验辅助：`deflateInit2` / `deflate` / `deflateEnd`，及 stb 内部的 zlib 解码 |
@@ -253,7 +254,7 @@ SeedFusion 基于 GPL-2.0 生态构建，完整源码位于本仓库（`source/`
 
 ### 上游项目说明
 - 上游转换后端：<https://github.com/Hinoaaaaaf212/SeedSwap>（GPL-2.0）。本项目的包转换逻辑与其保持同源，**已对齐 SeedSwap 1.10.1 版本**，SeedFusion 的转换问题可先对照上游 1.10.1 确认是否同源；本仓库修复与增强的是界面、触摸、U 盘读写、模组/存档管理及中英文切换等。
-- kaiHEN 20261208.1（底包）：<https://github.com/SeanHeuc/kaihen/releases/tag/20261208.1>（上游 <https://github.com/Olmectron/kaihen>，GPL-2.0）
+- kaiHEN 20261208.1（底包）：<https://github.com/SeanHeuc/kaihen/releases/tag/20261208.1>（上游 <https://github.com/ouncebrew/kaihen>，GPL-2.0；SeanHeuc/kaihen 是 ouncebrew/kaihen 的 fork）
 - nx2-flow / nx2-flow fork：<https://github.com/Olmectron/nx2-flow>（fork 包 <https://github.com/Olmectron/nx2-flow/releases/download/v0.8.2/kaihen-nx2-fork-20261208.1.zip>）
 - libhaze：<https://github.com/neofaucheur/libhaze>
 
@@ -262,13 +263,15 @@ SeedFusion 基于 GPL-2.0 生态构建，完整源码位于本仓库（`source/`
 ## 十一、许可证
 
 - 本项目：**GPL-2.0-only**，全文见 [LICENSE](LICENSE)。
-- Releases 中的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip`（内含 `kaihen/bin/hen/main`）是 kaiHEN（GPL-2.0，<https://github.com/Olmectron/kaihen>）修改后的单个二进制文件，遵循 GPL-2.0；对应源码请以上游仓库及本说明所述 `usbms/usbms.c` 改动为准。
+- Releases 中的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip`（内含 `kaihen/bin/hen/main`）是 kaiHEN（GPL-2.0，上游 <https://github.com/ouncebrew/kaihen>，20261208.1 底包来自 <https://github.com/SeanHeuc/kaihen>）修改后的单个二进制文件，遵循 GPL-2.0；对应源码请以上游仓库及本说明所述 `usbms/usbms.c` 改动为准。
 - 如果你再分发本项目的产物，请保留本许可证、上游许可证与源码地址，并遵守 GPL-2.0 的开源义务。
 
 ## 致谢
 
 - SeedSwap 上游作者与社区（Hinoaaaaaf212/SeedSwap）
-- Olmectron（kaiHEN、nx2-flow）
+- ouncebrew（kaiHEN 上游）
+- SeanHeuc（kaiHEN 20261208.1 底包）
+- Olmectron（nx2-flow）
 - neofaucheur（libhaze）
 - ChaN（FatFs）
 - devkitPro / libnx 社区
