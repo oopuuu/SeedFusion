@@ -30,7 +30,7 @@ A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick 
 | **Convert packages on the card / drive** | The **Convert** page lists them; choose **Convert to SD card** or **Convert to USB drive** |
 | **Game library** | One directory per game, multiple host slots, each game's save kept in its own slot and backed up/restored on every switch |
 | **USB scan / convert / run from drive** | Superfloppy, MBR and GPT layouts. With an nx2-enabled kaiHEN, a game can stay on the drive while only its code is copied into a host slot |
-| **Fragmented exFAT speed-up** | The bundled kaiHEN patches `usbms` so fragmented exFAT drives no longer fall back to slow cluster-by-cluster reads, greatly improving load times |
+| **Fragmented exFAT speed-up** | Patches kaiHEN `usbms` so fragmented exFAT drives no longer fall back to slow cluster-by-cluster reads — USB game reads go from ~3 MiB/s to ~59 MiB/s |
 | **Mods** | The **Mods** page lists, installs and removes RomFS/LayeredFS mods; the built-in applet guard keeps controller changes, the software keyboard and pop-ups from freezing |
 | **Saves** | The **Saves** page backs up and restores each game's save, with an automatic extra backup before overwriting |
 | **Home page tools** | Manage Home menu entries, hide/restore update prompts, repair broken entries |
@@ -43,12 +43,35 @@ A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick 
 
 ---
 
+## 🔧 Focus: how we fixed slow USB game loading
+
+**Root cause**: When kaiHEN's USB driver `usbms/usbms.c` opens a file, it builds an extent table only for **contiguous** exFAT files (which then read in large chunks). If `romfs.bin` is **fragmented** (split into several non-contiguous cluster runs), no extent table is built and reads fall back to FatFs walking the FAT cluster chain **512 bytes at a time**. Every read becomes a flood of small USB commands — measured at only ~**3 MiB/s and 173k USB commands**, so games stutter and load slowly.
+
+**Fix**: Patch `usbms/usbms.c` so that on open it issues the exFAT `CREATE_LINKMAP` command, walks the whole FAT cluster chain once and builds a complete extent table even for fragmented files. All later reads go straight through the extent table in large chunks instead of falling back to 512-byte FatFs reads. Only this one file is changed; no game file is touched.
+
+**Measured results (Mario Kart World, same USB drive / reader)**:
+
+| Metric | Before | After |
+|---|---|---|
+| Read speed | ~3 MiB/s | **~59 MiB/s** |
+| USB commands | ~173,000 | **~17,500** |
+| Real-device feel | clearly stuttering | Mario Kart World and Fallout 4 both run very smoothly |
+
+**Distribution**: Releases ship only one modified file, `kaiHEN-20261208.1-hen-main-exfat-fix` — the patched hen `main` (319,201 bytes, SHA-256 `AF6B4900FF3E24DAD53A6808BA8F9BEFE88A3EEC05D0FFE2BA4825C83BCA1E36`), based on kaiHEN 20261208.1 + nx2-flow fork with only this fragmented-exFAT read fix.
+
+**How to install**:
+1. Back up `SD:/kaihen/bin/hen/main` on your SD card (rename it to `main.bak` or copy it to your PC).
+2. Rename the downloaded file to `main` and overwrite `SD:/kaihen/bin/hen/main`.
+3. **Fully power off and boot again** (not "Reload kaiHEN" and not just restarting the app) so the new hen takes effect.
+4. Launch a game from the USB drive; in `SD:/kaihen/layeredfs/usb-status.txt` you should see `usbms: a file of N runs ... read straight from the drive`.
+
+---
+
 ## 2. Requirements
 
 - **Nintendo Switch 2** (the USB subsystem uses Switch 2's `usb:hs` service only; Switch 1 is not supported).
 - **kaiHEN 20261208.1 or newer** with a homebrew loader (hbmenu / ounceshell).
-- **Running from a USB drive** additionally requires kaiHEN with the **nx2** change. Use the bundled
-  `kaiHEN-20261208.1-nx2flow-exfat-fix.zip` (kaiHEN 20261208.1 + nx2-flow + fragmented-exFAT read fix) from Releases and install it with **kaihen-updater**; the HEN reloads itself, no reboot needed.
+- **Running from a USB drive** additionally requires kaiHEN with the **nx2** change (kaiHEN 20261208.1 + nx2-flow fork). To also fix slow USB reads, replace `SD:/kaihen/bin/hen/main` with `kaiHEN-20261208.1-hen-main-exfat-fix` from Releases (back up the original first) and **fully power off and boot again** — see "Focus: how we fixed slow USB game loading" above.
 - USB drive layout: whole-drive volume, MBR or GPT, formatted FAT32 or exFAT; games live under `/games/<title id>/`.
 - Speed reference: bottom USB-C (USB 3.2) ≈ 86 MB/s; top USB-C (USB 2.0) / dock USB-A ≈ 15 MB/s. Use the bottom port for large games.
 
@@ -59,7 +82,7 @@ A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick 
 1. Download `seedfusion1.nro` from [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest).
 2. Copy it to `SD:/switch/seedfusion1.nro` (any subfolder under `switch/` is fine).
 3. Home menu → Album / hbmenu → run **SeedFusion**.
-4. For running from a USB drive, install `kaiHEN-20261208.1-nx2flow-exfat-fix.zip` from the same release with **kaihen-updater**.
+4. For running from a USB drive / fixing slow USB reads: rename `kaiHEN-20261208.1-hen-main-exfat-fix` from the release to `main`, overwrite `SD:/kaihen/bin/hen/main` (back up the original first), then fully power off and reboot.
 
 > The data directory stays `SD:/switch/seedswap/`; existing `games/`, `saves/` and `backups/` are reused as-is.
 
@@ -141,7 +164,8 @@ SD:/kaihen/layeredfs/usb-status.txt  # drive-run status / diagnostics
 |---|---|
 | Drive game fails to start | `SD:/kaihen/layeredfs/usb-status.txt`, `SD:/kaihen/layeredfs/status.txt` |
 | Convert / move / mount fails | `SD:/switch/seedswap/log.txt` |
-| It says kaiHEN is too old | Install the nx2-enabled bundle from Releases |
+| It says kaiHEN is too old | kaiHEN is not the nx2 fork; install kaiHEN 20261208.1 + nx2-flow fork first |
+| USB games load slowly / stutter | Replace `SD:/kaihen/bin/hen/main` with `kaiHEN-20261208.1-hen-main-exfat-fix` from Releases and fully reboot |
 | Drive not detected | Try the bottom USB-C port; check MBR/GPT/superfloppy and FAT32/exFAT |
 | Console freezes when changing controllers with mods | Check `applet guard` in `SD:/kaihen/seedswap-sig-status.txt` |
 | Characters show as `?` | The pre-rendered font covers GB2312 level-1 Hanzi and common characters only |
@@ -186,7 +210,7 @@ SeedFusion is built in the GPL-2.0 ecosystem; the full source is in this reposit
 | **libhaze** (neofaucheur) | GPL-2.0 | MTP responder: `haze::PtpResponder`, `haze::AsyncUsbServer`, `haze::FileSystemProxyImpl`, file callbacks (create/write/read/close session) for the PC drop drive |
 | **libnx** (devkitPro) | ISC/Zlib | Console service wrappers: `fs`, the `usb:hs` domain (OpenClientSession / QueryAvailableInterface / AcquireInterface / BindBuffer), `hid` touch, `pad` / `applet`, threads and mutexes |
 | **libounce** | provided with kaiHEN | Switch 2 runtime, graphics/input init and NRO loader specs |
-| **kaiHEN / nx2-flow** (Olmectron) | GPL-2.0 / MIT | Runtime and RomFS redirection (reads `nx2.ini`, maps a host's RomFS to `usb:/games/<id>/romfs.bin`). This project ships an integrated bundle and patches `usbms/usbms.c` so fragmented exFAT drives fall back correctly |
+| **kaiHEN / nx2-flow** (Olmectron) | GPL-2.0 / MIT | Runtime and RomFS redirection (reads `nx2.ini`, maps a host's RomFS to `usb:/games/<id>/romfs.bin`). This project modifies `usbms/usbms.c` to build an extent table with `CREATE_LINKMAP` for fragmented exFAT files, fixing slow USB game reads; it is distributed as a single file |
 | **FatFs** (ChaN) | FatFs License | FAT32/exFAT access: `f_mount`, `f_open`, `f_read`, `f_write`, `f_stat`, `f_mkdir`, `f_unlink`, `f_rename`, over `diskio` wired to the in-house USB mass-storage driver (Bulk-Only/SCSI) |
 | **zstd** (with zstd-zbic) | BSD-3-Clause / MIT | Decompressing zstd blocks in NSP/NUP: `ZSTD_createDStream`, `ZSTD_initDStream`, `ZSTD_decompressStream`, `ZSTD_decompressDCtx`, ... |
 | **zlib** | Zlib | Compression helpers: `deflateInit2` / `deflate` / `deflateEnd` and stb's internal zlib decoding |
@@ -206,7 +230,7 @@ SeedFusion is built in the GPL-2.0 ecosystem; the full source is in this reposit
 ## 11. License
 
 - This project: **GPL-2.0-only**, see [LICENSE](LICENSE).
-- `kaiHEN-20261208.1-nx2flow-exfat-fix.zip` in Releases is a binary redistribution of third-party components and patches under GPL-2.0, with upstream licenses and source links included.
+- `kaiHEN-20261208.1-hen-main-exfat-fix` in Releases is a single modified binary of kaiHEN (GPL-2.0, <https://github.com/Olmectron/kaihen>), distributed under GPL-2.0; for source see the upstream repository and the `usbms/usbms.c` change described above.
 - If you redistribute builds of this project, keep this license, the upstream licenses and source links, and comply with GPL-2.0.
 
 ## Credits

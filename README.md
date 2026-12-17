@@ -34,7 +34,7 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 | **卡上包转换** | 「转换」页列出卡上与 U 盘上的包，转换进库；可分别选择转换至 SD 卡或 U 盘 |
 | **游戏库** | 一个游戏一个目录，多宿主槽位切换，每个游戏存档独立收好，切换时自动备份/恢复 |
 | **U 盘扫描 / 转换 / 直跑** | 支持整盘卷、MBR、GPT；装好带 nx2 的 kaiHEN 后，游戏本体留在 U 盘、仅代码拷入宿主目录即可直接运行 |
-| **exFAT 碎片盘优化** | 随项目分发的 kaiHEN 补丁修正了 `usbms` 对碎片 exFAT 的读取回退问题，显著提升 U 盘游戏加载速度 |
+| **exFAT 碎片盘优化** | 修正 kaiHEN `usbms` 对碎片 exFAT 的读取回退，U 盘游戏读取从约 3 MiB/s 提升到约 59 MiB/s |
 | **模组管理** | 「模组」页统一查看、安装/移除游戏 RomFS/LayeredFS 模组；内置 applet guard，换手柄/软键盘/弹窗不再卡死 |
 | **存档管理** | 「存档」页查看、备份、恢复各游戏存档，操作前自动另存备份 |
 | **主页管理** | 「主页」页管理 Switch 主页的游戏条目与更新提示、修复主页条目、启动自制程序 |
@@ -47,13 +47,37 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 
 ---
 
+## 🔧 重点：我们如何解决「U 盘运行游戏慢」
+
+**问题根因**：kaiHEN 的 U 盘驱动 `usbms/usbms.c` 在打开文件时，只有**连续存放**的 exFAT 文件才会建立区段表（extent table，之后可以按大块直读）；一旦 `romfs.bin` 是**碎片文件**（被分成多段不连续的簇），它就不建区段表，回退给 FatFs **每次 512 字节**沿 FAT 簇链一段段读取。每次读取因此被拆成大量小 USB 命令，实测只有约 **3 MiB/s、17.3 万条 USB 命令**，游戏加载和运行明显卡顿。
+
+**解决方法**：修改 kaiHEN 的 `usbms/usbms.c` —— 打开文件时调用 exFAT 的 `CREATE_LINKMAP` 命令，一次性走完整条 FAT 簇链，把碎片文件也建成完整的区段表；之后的读取按区段表大块直读，不再回退到 FatFs 的 512 字节逐簇读。整个过程只改这一个文件，不修改游戏文件。
+
+**实测效果（《马里奥赛车世界》，同一只 U 盘 / 同一读卡器）**：
+
+| 指标 | 修复前 | 修复后 |
+|---|---|---|
+| 读取速度 | 约 3 MiB/s | **约 59 MiB/s** |
+| USB 命令数 | 约 17.3 万 | **约 1.75 万** |
+| 实机体验 | 明显卡顿 | 《马里奥赛车世界》《辐射 4》均非常流畅 |
+
+**发布方式**：Releases 只提供一个修改过的文件 `kaiHEN-20261208.1-hen-main-exfat-fix`（即改好的 hen `main`，319,201 字节，SHA-256 `AF6B4900FF3E24DAD53A6808BA8F9BEFE88A3EEC05D0FFE2BA4825C83BCA1E36`，基于 kaiHEN 20261208.1 + nx2-flow fork，仅替换了 exFAT 碎片读取这一处）。
+
+**使用方法**：
+1. 先备份 SD 卡上的 `SD:/kaihen/bin/hen/main`（改名为 `main.bak` 或拷到电脑）。
+2. 把下载的文件改名为 `main`，覆盖 `SD:/kaihen/bin/hen/main`。
+3. **完全关机再开机**（不是 Reload kaiHEN，也不是仅重启软件），让新的 hen 生效。
+4. 从 U 盘启动游戏；可查看 `SD:/kaihen/layeredfs/usb-status.txt`，出现 `usbms: a file of N runs ... read straight from the drive` 即表示碎片文件已走区段表直读。
+
+---
+
 ## 二、环境要求
 
 - **Switch 2**（U 盘子系统仅支持 Switch 2 的 `usb:hs` 服务，Switch 1 不适用）。
 - **kaiHEN 20261208.1 或更新版本**，并已安装自制加载环境（hbmenu / ounceshell）。
-- **U 盘直跑**需要带 **nx2** 改动的 kaiHEN。推荐使用本仓库 Releases 附带的整合包
-  `kaiHEN-20261208.1-nx2flow-exfat-fix.zip`（kaiHEN 20261208.1 + nx2-flow + exFAT 碎片读取修复），
-  用 kaihen-updater 安装，安装后 HEN 会自动重载，无需重启。
+- **U 盘直跑**需要带 **nx2** 改动的 kaiHEN（kaiHEN 20261208.1 + nx2-flow fork）。如果还想解决 U 盘游戏读取慢，
+  用 Releases 里的 `kaiHEN-20261208.1-hen-main-exfat-fix` 替换 `SD:/kaihen/bin/hen/main`（先备份原文件），
+  然后**完全关机再开机**，详见上方「重点：我们如何解决 U 盘运行游戏慢」。
 - U 盘分区：整盘一个卷（无分区表）、MBR、GPT 均可，文件系统 FAT32 / exFAT；游戏放在 `/games/<title id>/`。
 - 速度参考：主机底部 USB-C（USB 3.2）约 86 MB/s；上方 USB-C（USB 2.0）/ 底座 USB-A 约 15 MB/s。大游戏建议插底部接口。
 
@@ -64,7 +88,7 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 1. 到 [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest) 下载 `seedfusion1.nro`。
 2. 放到 `SD:/switch/seedfusion1.nro`（`switch/` 下任意子目录均可，hbmenu 能扫描到）。
 3. 主页 → hbmenu → 运行 **SeedFusion**。
-4. 需要 U 盘直跑时，用 **kaihen-updater** 安装 Release 里的 `kaiHEN-20261208.1-nx2flow-exfat-fix.zip`。
+4. 需要 U 盘直跑 / 修复 U 盘读速时：把 Release 里的 `kaiHEN-20261208.1-hen-main-exfat-fix` 改名为 `main`，覆盖 `SD:/kaihen/bin/hen/main`（先备份原文件），再完全关机重启。
 
 > 数据目录沿用 `SD:/switch/seedswap/`，旧版本的数据（`games/`、`saves/`、`backups/`）可直接沿用，无需清空。
 
@@ -146,7 +170,8 @@ SD:/kaihen/layeredfs/usb-status.txt  # 从 U 盘运行时的状态与排障信�
 |---|---|
 | 从 U 盘运行提示无法启动 | `SD:/kaihen/layeredfs/usb-status.txt`、`SD:/kaihen/layeredfs/status.txt` |
 | 转换 / 搬运 / 挂载失败 | `SD:/switch/seedswap/log.txt` |
-| 提示 kaiHEN 需要更新 | 未安装 nx2 版 kaiHEN，用 Release 中的整合包更新 |
+| 提示 kaiHEN 需要更新 | 当前 kaiHEN 不是 nx2 fork，需先装 kaiHEN 20261208.1 + nx2-flow fork |
+| U 盘游戏读取慢 / 卡顿 | 用 Release 里的 `kaiHEN-20261208.1-hen-main-exfat-fix` 替换 `SD:/kaihen/bin/hen/main` 并完全关机重启 |
 | U 盘不识别 | 换底部 USB-C 口；确认分区为 MBR/GPT/整盘卷，文件系统 FAT32 或 exFAT |
 | 装了模组后换手柄卡死 | 查看 `SD:/kaihen/seedswap-sig-status.txt` 的 `applet guard` 状态 |
 | 界面显示 `?` | 预渲染字库只包含 GB2312 一级汉字及常用字符，生僻字/部分繁体可能缺字 |
@@ -191,7 +216,7 @@ SeedFusion 基于 GPL-2.0 生态构建，完整源码位于本仓库（`source/`
 | **libhaze**（neofaucheur） | GPL-2.0 | MTP 协议响应端：`haze::PtpResponder`、`haze::AsyncUsbServer`、`haze::FileSystemProxyImpl`、文件回调（Create/Write/Read/Close Session）等，用于电脑投递盘 |
 | **libnx**（devkitPro） | ISC/Zlib | Switch 系统服务封装：`fs` 文件系统、`usb:hs` 域服务（OpenClientSession/QueryAvailableInterface/AcquireInterface/BindBuffer）、`hid` 触摸输入、`pad`/`applet`、线程与互斥量等 |
 | **libounce** | 随 kaiHEN 提供 | Switch 2 运行时环境、图形与输入初始化、NRO 加载规格 |
-| **kaiHEN / nx2-flow**（Olmectron） | GPL-2.0 / MIT | 运行时环境与 RomFS 重定向（读取 `nx2.ini` 将宿主 RomFS 指向 `usb:/games/<id>/romfs.bin`）。本项目提供整合包并对 `usbms/usbms.c` 做了碎片 exFAT 区段表回退修复 |
+| **kaiHEN / nx2-flow**（Olmectron） | GPL-2.0 / MIT | 运行时环境与 RomFS 重定向（读取 `nx2.ini` 将宿主 RomFS 指向 `usb:/games/<id>/romfs.bin`）。本项目修改了 `usbms/usbms.c`：用 `CREATE_LINKMAP` 为碎片 exFAT 文件建区段表，解决 U 盘游戏读取慢的问题，并以单个文件形式发布 |
 | **FatFs**（ChaN） | FatFs License | 挂载 FAT32/exFAT 并访问 U 盘文件：`f_mount`、`f_open`、`f_read`、`f_write`、`f_stat`、`f_mkdir`、`f_unlink`、`f_rename` 等，经 `diskio` 对接自写 USB 大容量存储驱动（Bulk-Only/SCSI） |
 | **zstd**（含 zstd-zbic） | BSD-3-Clause / MIT | 解压 NSP/NUP 中的 zstd 压缩块：`ZSTD_createDStream`、`ZSTD_initDStream`、`ZSTD_decompressStream`、`ZSTD_decompressDCtx` 等 |
 | **zlib** | Zlib | 压缩与校验辅助：`deflateInit2` / `deflate` / `deflateEnd`，及 stb 内部的 zlib 解码 |
@@ -211,7 +236,7 @@ SeedFusion 基于 GPL-2.0 生态构建，完整源码位于本仓库（`source/`
 ## 十一、许可证
 
 - 本项目：**GPL-2.0-only**，全文见 [LICENSE](LICENSE)。
-- Releases 中的 `kaiHEN-20261208.1-nx2flow-exfat-fix.zip` 为第三方组件与补丁的二进制整合再分发，遵循 GPL-2.0，随包附带上游许可证与源码地址。
+- Releases 中的 `kaiHEN-20261208.1-hen-main-exfat-fix` 是 kaiHEN（GPL-2.0，<https://github.com/Olmectron/kaihen>）修改后的单个二进制文件，遵循 GPL-2.0；对应源码请以上游仓库及本说明所述 `usbms/usbms.c` 改动为准。
 - 如果你再分发本项目的产物，请保留本许可证、上游许可证与源码地址，并遵守 GPL-2.0 的开源义务。
 
 ## 致谢
