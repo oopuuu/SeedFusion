@@ -7,6 +7,8 @@
 A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick one already on the card → it is converted into your game library → switch games from the library with one tap.** Games can also live on a USB drive and run straight from it through kaiHEN. The UI switches between **Chinese and English instantly** with the **`中 / EN`** button at the top right — completely offline, no network calls.
 
 > SeedFusion 1.0.0 is the successor of SeedSwap-MTP: a rewritten touch-first UI, file manager, Mods page, Home page tools and built-in Chinese/English switching. A few internal paths and logs still say `seedswap` to stay compatible with existing data directories.
+>
+> **The conversion backend is aligned with upstream SeedSwap 1.10.1** (package parsing, NUP/NSP/XCI conversion and the library format share the same code base as SeedSwap 1.10.1).
 
 ---
 
@@ -83,6 +85,15 @@ A homebrew NRO for the Nintendo Switch 2: **drop a package from your PC or pick 
 2. Copy it to `SD:/switch/seedfusion1.nro` (any subfolder under `switch/` is fine).
 3. Home menu → Album / hbmenu → run **SeedFusion**.
 4. For running from a USB drive / fixing slow USB reads: rename `kaiHEN-20261208.1-hen-main-exfat-fix` from the release to `main`, overwrite `SD:/kaihen/bin/hen/main` (back up the original first), then fully power off and reboot.
+
+**What is in the Releases page**:
+
+| Asset | Purpose |
+|---|---|
+| `SeedFusion-v1.0.0.zip` | **Software + disclaimer + README bundle**: unzip and put `seedfusion1.nro` into `SD:/switch/` |
+| `seedfusion1.nro` | The standalone main NRO (same file as inside the zip) |
+| `SeedFusion-PC-Converter-v1.1.zip` | **PC-side converter** (Windows, `.pyw` + instructions): converts `.nup` to `games/<id>/` on your PC; supports the SeedFusion library format only; copy to `SD:/switch/seedswap/games/` or `<drive>/games/` |
+| `kaiHEN-20261208.1-hen-main-exfat-fix` | **The only modified kaiHEN file** (hen `main`) that fixes slow USB game reads; rename to `main`, overwrite `SD:/kaihen/bin/hen/main`, then fully power off and boot. The full kaiHEN bundle is no longer shipped |
 
 > The data directory stays `SD:/switch/seedswap/`; existing `games/`, `saves/` and `backups/` are reused as-is.
 
@@ -206,7 +217,7 @@ SeedFusion is built in the GPL-2.0 ecosystem; the full source is in this reposit
 
 | Library / project | License | What SeedFusion uses |
 |---|---|---|
-| **SeedSwap** (Hinoaaaaaf212/SeedSwap, originally from the community) | GPL-2.0 | Conversion backend and library format: NSP/XCI/NUP parsing and unpacking, `nup_romfs()` and related conversion paths, `exefs.nsp` + `romfs.bin` + `control.nacp` layout, and some original file headers. SeedFusion rewrites the UI (`ui.c`, `gfx.c`, `home.c`, ...) and extends USB, mods and saves |
+| **SeedSwap** (Hinoaaaaaf212/SeedSwap, originally from the community, **conversion backend aligned with SeedSwap 1.10.1**) | GPL-2.0 | Conversion backend and library format: NSP/XCI/NUP parsing and unpacking, `nup_romfs()` and related conversion paths, `exefs.nsp` + `romfs.bin` + `control.nacp` layout, and some original file headers. SeedFusion rewrites the UI (`ui.c`, `gfx.c`, `home.c`, ...) and extends USB, mods and saves |
 | **libhaze** (neofaucheur) | GPL-2.0 | MTP responder: `haze::PtpResponder`, `haze::AsyncUsbServer`, `haze::FileSystemProxyImpl`, file callbacks (create/write/read/close session) for the PC drop drive |
 | **libnx** (devkitPro) | ISC/Zlib | Console service wrappers: `fs`, the `usb:hs` domain (OpenClientSession / QueryAvailableInterface / AcquireInterface / BindBuffer), `hid` touch, `pad` / `applet`, threads and mutexes |
 | **libounce** | provided with kaiHEN | Switch 2 runtime, graphics/input init and NRO loader specs |
@@ -220,7 +231,7 @@ SeedFusion is built in the GPL-2.0 ecosystem; the full source is in this reposit
 | **devkitPro / devkitA64 / portlibs** | their licenses | Toolchain and `switch2` runtime libraries |
 
 ### Upstreams
-- Conversion backend upstream: <https://github.com/Hinoaaaaaf212/SeedSwap> (GPL-2.0). Conversion logic tracks it (v1.10.x line); if a conversion problem also happens there, it likely comes from upstream. This repository focuses on the UI, touch, USB I/O, mods/saves and the Chinese/English switch.
+- Conversion backend upstream: <https://github.com/Hinoaaaaaf212/SeedSwap> (GPL-2.0). Conversion logic tracks it, **aligned with SeedSwap 1.10.1**; if a conversion problem also happens there, it likely comes from upstream. This repository focuses on the UI, touch, USB I/O, mods/saves and the Chinese/English switch.
 - kaiHEN: <https://github.com/Olmectron/kaiHEN> (GPL-2.0)
 - nx2-flow: <https://github.com/Olmectron/nx2-flow>
 - libhaze: <https://github.com/neofaucheur/libhaze>
