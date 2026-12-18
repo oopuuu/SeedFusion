@@ -2,7 +2,7 @@ ifeq ($(strip $(DEVKITPRO)),)
 $(error "Please set DEVKITPRO in your environment")
 endif
 
-TARGET := seedfusion1
+TARGET := SeedFusion
 VERSION := 1.0.1
 ADD_TO_HOME := 1
 BUILD := build
