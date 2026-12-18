@@ -98,8 +98,8 @@ The first two provide nx2's RomFS redirection (running games straight from the d
 
 ## 3. Installation
 
-1. Download `seedfusion1.nro` from [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest).
-2. Copy it to `SD:/switch/seedfusion1.nro` (any subfolder under `switch/` is fine).
+1. Download `SeedFusion.nro` from [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest).
+2. Copy it to `SD:/switch/SeedFusion.nro` (any subfolder under `switch/` is fine).
 3. Home menu → Album / hbmenu → run **SeedFusion**.
 4. For running from a USB drive / fixing slow USB reads: extract `kaiHEN-20261208.1-hen-main-exfat-fix.zip` from the release to the SD card root (it contains `kaihen/bin/hen/main`; back up the original first), then fully power off and reboot.
 
@@ -107,8 +107,8 @@ The first two provide nx2's RomFS redirection (running games straight from the d
 
 | Asset | Purpose |
 |---|---|
-| `SeedFusion-v1.0.0.zip` | **Software + disclaimer + README bundle**: unzip and put `seedfusion1.nro` into `SD:/switch/` |
-| `seedfusion1.nro` | The standalone main NRO (same file as inside the zip) |
+| `SeedFusion-v1.0.0.zip` | **Software + disclaimer + README bundle**: unzip and put `SeedFusion.nro` into `SD:/switch/` |
+| `SeedFusion.nro` | The standalone main NRO (same file as inside the zip) |
 | `SeedFusion-PC-Converter-v1.1.zip` | **PC-side converter** (Windows, `.pyw` + instructions): converts `.nup` to `games/<id>/` on your PC; supports the SeedFusion library format only; copy to `SD:/switch/seedswap/games/` or `<drive>/games/` |
 | `kaiHEN-20261208.1-hen-main-exfat-fix.zip` | **The only modified kaiHEN file** (contains `kaihen/bin/hen/main`) that fixes slow USB game reads; extract to the SD card root to overwrite, then fully power off and boot. The full kaiHEN bundle is no longer shipped |
 
@@ -215,7 +215,7 @@ Requires devkitPro (devkitA64, libnx, libounce, portlibs zstd / zlib / json-c):
 
 ```bash
 export DEVKITPRO=/opt/devkitpro
-make -j8            # produces seedfusion1.nro
+make -j8            # produces SeedFusion.nro
 ```
 
 After changing Chinese UI strings, regenerate the font atlas (needs Python + Pillow + font files):
