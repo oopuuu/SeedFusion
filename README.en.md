@@ -46,6 +46,7 @@ The other small features and the file manager were made along the way once we ha
 | **Region unlock** | Installs a built-in IPS32 region patch under `SD:/kaihen/exefs_patches` for games whose region is compiled into code (currently 零 红蝶 / Fatal Frame II); the game file itself is never modified |
 | **New touch UI** | Card layout, swipe scrolling and dragging, touch action buttons, dialogs and scrollbars all respond to touch |
 | **Chinese / English switch** | The `中 / EN` pill at the top right toggles all UI text (including dialogs, toasts and logs). Fully offline and saved to `config.ini` |
+| **Keep screen awake** | While SeedFusion is open the system auto-sleep and dimming are disabled (restored on exit), so long MTP transfers, conversions and USB copies are not interrupted by the screen turning off |
 | **Safe eject** | Use `X` on the **USB Device** page to flush and unmount before unplugging |
 
 ---
