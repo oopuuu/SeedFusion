@@ -1,4 +1,4 @@
-# SeedFusion
+# SeedFusion v1.0.0
 
 **作者 / Author: Yunwo**
 
@@ -11,7 +11,7 @@ At first the internal SD card was getting fuller and fuller, but installing a ga
 That still wasn't enough capacity, so **USB mounting** was born; its biggest win is that most large games can be played as long as your external HDD / USB drive isn't terrible.
 The other small features and the file manager were made along the way once we had an external drive attached, just to make things convenient.
 
-> SeedFusion 1.0.0 is the successor of SeedSwap: a rewritten touch-first UI, file manager, Mods page, Home page tools and built-in Chinese/English switching. A few internal paths and logs still say `seedswap` to stay compatible with existing data directories.
+> SeedFusion 1.0.0 is the successor of SeedSwap-MTP: a rewritten touch-first UI, file manager, Mods page, Home page tools and built-in Chinese/English switching. A few internal paths and logs still say `seedswap` to stay compatible with existing data directories.
 >
 > **The conversion backend is aligned with upstream SeedSwap 1.10.1** (package parsing, NUP/NSP/XCI conversion and the library format share the same code base as SeedSwap 1.10.1).
 
@@ -98,7 +98,7 @@ The first two provide nx2's RomFS redirection (running games straight from the d
 
 ## 3. Installation
 
-1. Download `SeedFusion-v1.0.1.zip` (software + disclaimer + README bundle) from [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest).
+1. Download `SeedFusion-v1.0.1.zip` (software + English disclaimer DISCLAIMER.md + licenses + README in Chinese/English bundle) from [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest).
 2. Unzip it and copy `SeedFusion.nro` to `SD:/switch/SeedFusion.nro` (any subfolder under `switch/` is fine).
 3. Home menu → Album / hbmenu → run **SeedFusion**.
 4. For running from a USB drive / fixing slow USB reads: extract `kaiHEN-20261208.1-hen-main-exfat-fix.zip` from the release to the SD card root (it contains `kaihen/bin/hen/main`; back up the original first), then fully power off and reboot.
@@ -107,7 +107,7 @@ The first two provide nx2's RomFS redirection (running games straight from the d
 
 | Asset | Purpose |
 |---|---|
-| `SeedFusion-v1.0.1.zip` | **Software + disclaimer + README bundle**: unzip and put `SeedFusion.nro` into `SD:/switch/` |
+| `SeedFusion-v1.0.1.zip` | **Software + English disclaimer DISCLAIMER.md + licenses + README in Chinese/English bundle**: unzip and put `SeedFusion.nro` into `SD:/switch/` |
 | `SeedFusion-PC-Converter-v1.1.zip` | **PC-side converter** (Windows, `.pyw` + instructions): converts `.nup` to `games/<id>/` on your PC; supports the SeedFusion library format only; copy to `SD:/switch/seedswap/games/` or `<drive>/games/` |
 | `kaiHEN-20261208.1-hen-main-exfat-fix.zip` | **The only modified kaiHEN file** (contains `kaihen/bin/hen/main`) that fixes slow USB game reads; extract to the SD card root to overwrite, then fully power off and boot. The full kaiHEN bundle is no longer shipped |
 
