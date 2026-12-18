@@ -3,7 +3,7 @@ $(error "Please set DEVKITPRO in your environment")
 endif
 
 TARGET := SeedFusion
-VERSION := 1.0.1
+VERSION := 1.11.0
 ADD_TO_HOME := 1
 BUILD := build
 PREFIX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
@@ -77,7 +77,7 @@ $(BUILD)/$(TARGET).elf: $(OBJS)
 	$(PREFIX)g++ $(LDFLAGS) $^ $(LIBS) -o $@
 
 $(BUILD)/$(TARGET).nacp: | $(BUILD)
-	$(DEVKITPRO)/tools/bin/nacptool --create "SeedFusion" "Yunwo" "1.0.1" $@
+	$(DEVKITPRO)/tools/bin/nacptool --create "SeedFusion" "Yunwo" "1.0.2" $@
 
 $(TARGET).nro: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).nacp assets/icon.jpg
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(BUILD)/$(TARGET).nacp --icon=assets/icon.jpg

@@ -52,7 +52,7 @@ static const Color SEL_RING[] = {HEX(0x35d6c8), HEX(0x42c8e8), HEX(0x5b9cff), HE
 enum { TAB_LIBRARY, TAB_CONVERT, TAB_HOME, TAB_SAVES, TAB_MODS, TAB_MTP, TAB_USB, TAB_COUNT };
 static const char *TAB_NAMES[TAB_COUNT] = {"游戏库", "转换", "主页", "存档", "模组", "MTP", "USB设备"};
 typedef enum { DLG_NONE, DLG_CONFIRM, DLG_MESSAGE, DLG_PROGRESS, DLG_CHOOSE, DLG_USERS, DLG_HOSTS, DLG_HOMESTYLE,
-               DLG_ICONS, DLG_HOME_PICK, DLG_HOME_ACTION, DLG_LINK, DLG_USB_TARGET, DLG_LANG } DlgKind;
+               DLG_ICONS, DLG_HOME_PICK, DLG_HOME_ACTION, DLG_LINK, DLG_USB_TARGET, DLG_LANG, DLG_CHEATS } DlgKind;
 typedef enum {
     ACT_NONE, ACT_SWITCH, ACT_BACKUP, ACT_RESTORE, ACT_COMPAT, ACT_COMPAT_REVERT, ACT_DLC_ADD, ACT_DLC_REMOVE, ACT_CONVERT,
     ACT_DELETE_DUMPS, ACT_SET_USER, ACT_ADD_HOST, ACT_MOVE, ACT_HOME_ADD, ACT_HOME_REMOVE, ACT_HOME_MOVE,
@@ -151,6 +151,8 @@ static struct {
     /* The language dialog: which title it is for, and what the list is showing. */
     int lang_sel, lang_top;
     bool lang_usb, lang_region_on;
+    int cheat_dlg_game, cheat_dlg_mod, cheat_dlg_sel, cheat_dlg_top;
+    bool cheat_dlg_on[CHEAT_MAX_SECTIONS];
     char lang_id[24];
     char lang_name[80];
     int *home_dlc, home_dlc_n;
@@ -184,6 +186,9 @@ static struct {
     int mod_set_count, mod_set_cap, mod_kbase;
     ModRow *mod_rows;
     int mod_row_count, mod_row_cap;
+    ModRow *cheat_rows;
+    int cheat_row_count, cheat_row_cap;
+    int mod_view;
     bool mods_loaded;
     KaihenTitle *ktitles;
     Game *kgames;
@@ -670,6 +675,35 @@ static const char *lib_lang_label(const char *c) {
     return c;
 }
 
+static ModInfo *cheat_dlg_cur(void) {
+    if (U.cheat_dlg_game < 0 || U.cheat_dlg_game >= U.mod_set_count) return NULL;
+    ModSet *s = &U.mod_sets[U.cheat_dlg_game];
+    if (U.cheat_dlg_mod < 0 || U.cheat_dlg_mod >= s->count) return NULL;
+    return &s->mods[U.cheat_dlg_mod];
+}
+
+static int cheat_dlg_count(void) {
+    ModInfo *m = cheat_dlg_cur();
+    return m && m->is_pchtxt ? m->cheat_count : 0;
+}
+
+static bool cheat_dlg_save(void) {
+    ModInfo *m = cheat_dlg_cur();
+    if (!m) return false;
+    const KaihenTitle *kt = row_kaihen(U.cheat_dlg_game);
+    bool ok = kt ? mods_cheat_save(kt->rec, m->name, U.cheat_dlg_on, m->cheat_count)
+                 : lib_mods_cheat_save(&U.lib, U.cheat_dlg_game, m->name, U.cheat_dlg_on, m->cheat_count);
+    if (ok) {
+        bool any = false;
+        for (int i = 0; i < m->cheat_count && i < CHEAT_MAX_SECTIONS; i++) {
+            m->cheats[i].on = U.cheat_dlg_on[i];
+            any |= U.cheat_dlg_on[i];
+        }
+        m->on = any;
+    }
+    return ok;
+}
+
 static void draw_dialog(void) {
     if (U.dlg == DLG_NONE) return;
     g_btn_n = 0;
@@ -685,6 +719,7 @@ static void draw_dialog(void) {
                : U.dlg == DLG_LINK ? 58 * (U.link_rows < HOST_ROWS ? U.link_rows : HOST_ROWS) + 40
                : U.dlg == DLG_USB_TARGET ? 58 * 2 + 40
                : U.dlg == DLG_LANG ? 58 * 5 + 40
+               : U.dlg == DLG_CHEATS ? 58 * (cheat_dlg_count() < HOST_ROWS ? cheat_dlg_count() : HOST_ROWS) + 40
                : text_h(FONT_BODY, w - pad * 2, U.dlg_body);
     if (body_h > 400 && U.dlg != DLG_USERS && U.dlg != DLG_HOME_ACTION) body_h = 400;
     int h = pad + 44 + body_h + (U.dlg == DLG_PROGRESS ? 24 : 100);
@@ -954,6 +989,52 @@ static void draw_dialog(void) {
         bx -= 28 + aw;
         hit_add((Rect){bx - 12, by - 10, aw + 24, 44}, BTN_A);
         hint(bx, by, "A", "选择");
+        return;
+    }
+    if (U.dlg == DLG_CHEATS) {
+        const ModInfo *m = cheat_dlg_cur();
+        int cnt = cheat_dlg_count();
+        if (!m || !cnt) {
+            U.dlg = DLG_NONE;
+            return;
+        }
+        gfx_text_ellipsis(FONT_SMALL, r.x + pad, y, w - pad * 2, C_DIM, m->name);
+        bool all_on = true;
+        for (int k = 0; k < HOST_ROWS && U.cheat_dlg_top + k < cnt; k++) {
+            int i = U.cheat_dlg_top + k;
+            Rect row = {r.x + pad, y + 32 + 58 * k, w - pad * 2, 52};
+            if (g_dlg_row_n < 24) {
+                g_dlg_row_rects[g_dlg_row_n] = row;
+                g_dlg_row_idx[g_dlg_row_n] = i;
+                g_dlg_row_n++;
+            }
+            bool on = U.cheat_dlg_on[i];
+            all_on &= on;
+            card_row(row, i == U.cheat_dlg_sel, false);
+            gfx_text_ellipsis(FONT_BODY_BOLD, row.x + 16, row.y + 4, row.w - 160, C_TEXT, m->cheats[i].name);
+            char sub[64];
+            snprintf(sub, sizeof(sub), "%d 处修改", m->cheats[i].records);
+            gfx_text_ellipsis(FONT_SMALL, row.x + 16, row.y + 28, row.w - 160, C_DIM, sub);
+            Color pc = on ? C_GOOD : C_FAINT;
+            const char *pt = on ? "开" : "关";
+            int tw = gfx_text_width(FONT_SMALL, pt) + 22;
+            pill(row.x + row.w - tw - 12, row.y + 12, pt, tint(pc, 45), pc);
+        }
+        Rect area = {r.x + pad, y + 32, w - pad * 2, 58 * HOST_ROWS};
+        scrollbar(area, U.cheat_dlg_top, cnt, HOST_ROWS);
+        int bw = hint_w("B", "完成");
+        bx -= bw;
+        hit_add((Rect){bx - 12, by - 10, bw + 24, 44}, BTN_B);
+        hint(bx, by, "B", "完成");
+        const char *yl = all_on ? "全关" : "全开";
+        int yw = hint_w("Y", yl);
+        bx -= 28 + yw;
+        hit_add((Rect){bx - 12, by - 10, yw + 24, 44}, BTN_Y);
+        hint(bx, by, "Y", yl);
+        int aw = hint_w("A", "切换");
+        bx -= 28 + aw;
+        hit_add((Rect){bx - 12, by - 10, aw + 24, 44}, BTN_A);
+        hint(bx, by, "A", "切换");
         return;
     }
     if (U.dlg == DLG_HOSTS) {
@@ -4375,9 +4456,41 @@ static void mod_row(int game, int mod) {
     if (grow(&U.mod_rows, &U.mod_row_cap, U.mod_row_count + 1, sizeof(ModRow))) U.mod_rows[U.mod_row_count++] = (ModRow){game, mod};
 }
 
+static void cheat_row(int game, int mod) {
+    if (grow(&U.cheat_rows, &U.cheat_row_cap, U.cheat_row_count + 1, sizeof(ModRow))) U.cheat_rows[U.cheat_row_count++] = (ModRow){game, mod};
+}
+
+static int mod_view_count(void) { return U.mod_view ? U.cheat_row_count : U.mod_row_count; }
+
+static const ModRow *mod_view_row(int i) { return U.mod_view ? &U.cheat_rows[i] : &U.mod_rows[i]; }
+
+static void mods_switch_view(void) {
+    U.mod_view = !U.mod_view;
+    U.sel[TAB_MODS] = 0;
+    U.scroll[TAB_MODS] = 0;
+    U.scroll_px[TAB_MODS] = 0;
+    g_list_pinned = false;
+}
+
+static void draw_mod_view_tabs(int x, int y) {
+    const char *lbl[2] = {"模组", "金手指"};
+    int tw[2] = {86, 104};
+    int cx = x;
+    for (int i = 0; i < 2; i++) {
+        Rect r = {cx, y, tw[i], 34};
+        bool on = U.mod_view == i;
+        gfx_round(r, 16, on ? tint(C_ACCENT, 45) : C_PANEL2);
+        if (on) gfx_round_outline(r, 16, 1, C_ACCENT);
+        text_center(FONT_BODY_BOLD, r, on ? C_TEXT : C_DIM, lbl[i]);
+        hit_add(r, BTN_ZR);
+        cx += tw[i] + 8;
+    }
+}
+
 static void load_mods(void) {
     Library *L = &U.lib;
     U.mod_row_count = 0;
+    U.cheat_row_count = 0;
     for (int i = 0; i < U.mod_set_count; i++) mods_set_free(&U.mod_sets[i]);
     U.mod_set_count = 0;
     free(U.ktitles);
@@ -4393,7 +4506,10 @@ static void load_mods(void) {
     for (int i = 0; i < L->count; i++) {
         ModSet *s = &U.mod_sets[i];
         if (lib_mods_scan(L, i, s) < 0) continue;
-        for (int k = 0; k < s->count; k++) mod_row(i, k);
+        for (int k = 0; k < s->count; k++) {
+            if (s->mods[k].is_cheat) cheat_row(i, k);
+            else mod_row(i, k);
+        }
         if (!s->count && (s->applied || s->partial)) mod_row(i, -1);
     }
     for (int i = 0; i < U.ktitle_count; i++) {
@@ -4405,7 +4521,10 @@ static void load_mods(void) {
         snprintf(g->name, sizeof(g->name), "%s", t->name);
         g->title_id = t->id;
         mods_scan(t->id, t->rec, s);
-        for (int k = 0; k < s->count; k++) mod_row(U.mod_kbase + i, k);
+        for (int k = 0; k < s->count; k++) {
+            if (s->mods[k].is_cheat) cheat_row(U.mod_kbase + i, k);
+            else mod_row(U.mod_kbase + i, k);
+        }
         if (!s->count && s->applied) mod_row(U.mod_kbase + i, -1);
     }
     U.mods_loaded = true;
@@ -4425,25 +4544,40 @@ static void draw_mods(void) {
     Library *L = &U.lib;
     if (!U.mods_loaded) load_mods();
     Rect d = {RIGHT_X, LIST_Y, RIGHT_W, LIST_H - 8};
-    if (!U.mod_row_count) {
+    int count = mod_view_count();
+    if (count && U.sel[TAB_MODS] >= count) U.sel[TAB_MODS] = count - 1;
+    if (!count) {
         Rect c = {LEFT_X, LIST_Y, EDGE_X + EDGE_W - LEFT_X, LIST_H - 8};
         panel(c);
-        int x = c.x + 28, w = c.w - 56, y = c.y + 28;
-        gfx_text(FONT_TITLE, x, y, C_TEXT, "尚无模组");
-        y += 56;
-        char where[320];
-        snprintf(where, sizeof(where), "将每个模组放入 SD:%s/<标题 ID>/ 下的独立目录，结构同LayeredFS：romfs/ 放游戏文件，exefs/ 放代码，exefs_patches/ 放 IPS 与 pchtxt 补丁。", MODS_DIR);
-        y += gfx_text_wrap(FONT_BODY, x, y, w, 4, C_DIM, where) + 18;
-        gfx_text_wrap(FONT_BODY, x, y, w, 4, C_DIM,
-                      "SeedSwap 会将其内置到游戏文件中，因此可在任意宿主上运行，支持 Switch 1 与Switch 2 游戏。标题 ID 见游戏库页面。");
+        draw_mod_view_tabs(c.x + c.w - 224, c.y + 18);
+        int x = c.x + 28, w = c.w - 56, y = c.y + 72;
+        if (U.mod_view) {
+            gfx_text(FONT_TITLE, x, y, C_TEXT, "尚无金手指");
+            y += 56;
+            char where[320];
+            snprintf(where, sizeof(where),
+                     "将金手指文件（.pchtxt / .ips / .ips32）放入 SD:%s/<标题 ID>/ 下，按 A 开启或选择，按 X 写入游戏，重启游戏后生效；标题 ID 见游戏库页面。",
+                     CHEATS_DIR);
+            y += gfx_text_wrap(FONT_BODY, x, y, w, 5, C_DIM, where) + 18;
+            gfx_text_wrap(FONT_BODY, x, y, w, 4, C_DIM,
+                          "推荐使用 .pchtxt：文件名可自由取名，补丁里已写明 Build ID。.ips / .ips32 需以 Build ID 或模块名命名。");
+        } else {
+            gfx_text(FONT_TITLE, x, y, C_TEXT, "尚无模组");
+            y += 56;
+            char where[320];
+            snprintf(where, sizeof(where), "将每个模组放入 SD:%s/<标题 ID>/ 下的独立目录，结构同LayeredFS：romfs/ 放游戏文件，exefs/ 放代码，exefs_patches/ 放 IPS 与 pchtxt 补丁。", MODS_DIR);
+            y += gfx_text_wrap(FONT_BODY, x, y, w, 4, C_DIM, where) + 18;
+            gfx_text_wrap(FONT_BODY, x, y, w, 4, C_DIM,
+                          "SeedSwap 会将其内置到游戏文件中，因此可在任意宿主上运行，支持 Switch 1 与Switch 2 游戏。标题 ID 见游戏库页面。");
+        }
         return;
     }
     const int rowh = 76, per = LIST_H / rowh;
-    ensure_visible(TAB_MODS, U.mod_row_count, per);
+    ensure_visible(TAB_MODS, count, per);
     Rect area = {LEFT_X, LIST_Y, LEFT_W, per * rowh};
-    list_rows(area, rowh, U.scroll[TAB_MODS], U.mod_row_count, per, U.sel[TAB_MODS], 0);
-    for (int k = 0; k < per && U.scroll[TAB_MODS] + k < U.mod_row_count; k++) {
-        const ModRow *mr = &U.mod_rows[U.scroll[TAB_MODS] + k];
+    list_rows(area, rowh, U.scroll[TAB_MODS], count, per, U.sel[TAB_MODS], 0);
+    for (int k = 0; k < per && U.scroll[TAB_MODS] + k < count; k++) {
+        const ModRow *mr = mod_view_row(U.scroll[TAB_MODS] + k);
         const Game *g = row_game(mr->game);
         const ModSet *s = &U.mod_sets[mr->game];
         Rect r = {area.x, area.y + k * rowh, area.w, rowh};
@@ -4455,17 +4589,25 @@ static void draw_mods(void) {
         pill(bx, r.y + 12, tag, tint(c, 45), c);
         gfx_text_ellipsis(FONT_BODY, r.x + 78, r.y + 12, bx - (r.x + 78) - 10, C_TEXT,
                           mr->mod >= 0 ? s->mods[mr->mod].name : "内置模组");
-        gfx_text_ellipsis(FONT_SMALL, r.x + 78, r.y + 44, r.w - 94, C_DIM, g->name);
+        char sub[200];
+        const ModInfo *rm = mr->mod >= 0 ? &s->mods[mr->mod] : NULL;
+        if (rm && rm->is_cheat && rm->is_pchtxt && rm->cheat_count > 1) {
+            int on = 0;
+            for (int q = 0; q < rm->cheat_count; q++) on += rm->cheats[q].on;
+            snprintf(sub, sizeof(sub), "%s  ·  %d/%d", g->name, on, rm->cheat_count);
+        } else snprintf(sub, sizeof(sub), "%s", g->name);
+        gfx_text_ellipsis(FONT_SMALL, r.x + 78, r.y + 44, r.w - 94, C_DIM, sub);
     }
-    scrollbar(area, U.scroll[TAB_MODS], U.mod_row_count, per);
+    scrollbar(area, U.scroll[TAB_MODS], count, per);
 
     panel(d);
-    const ModRow *mr = &U.mod_rows[U.sel[TAB_MODS]];
+    draw_mod_view_tabs(d.x + 20, d.y + 14);
+    const ModRow *mr = mod_view_row(U.sel[TAB_MODS]);
     const Game *g = row_game(mr->game);
     const ModSet *s = &U.mod_sets[mr->game];
     const ModInfo *m = mr->mod >= 0 ? &s->mods[mr->mod] : NULL;
     bool kai = row_kaihen(mr->game) != NULL;
-    int x = d.x + 20, w = d.w - 40, y = d.y + 20;
+    int x = d.x + 20, w = d.w - 40, y = d.y + 62;
     y += gfx_text_wrap(FONT_TITLE, x, y, w, 2, C_TEXT, m ? m->name : "内置模组");
     gfx_text_ellipsis(FONT_BODY, x, y + 2, w, C_DIM, g->name);
     y += gfx_line_height(FONT_BODY) + 12;
@@ -4489,6 +4631,13 @@ static void draw_mods(void) {
                      m->modules == 1 ? "" : "s");
         info_row(x, y, w, "代码", v[0] ? v : "无", v[0] ? C_TEXT : C_DIM);
         y += INFO_H;
+        if (m->is_cheat && m->is_pchtxt && m->cheat_count > 1) {
+            int con = 0;
+            for (int q = 0; q < m->cheat_count; q++) con += m->cheats[q].on;
+            snprintf(v, sizeof(v), "%d / %d", con, m->cheat_count);
+            info_row(x, y, w, "金手指", v, C_TEXT);
+            y += INFO_H;
+        }
     }
     int usable = 0;
     for (int i = 0; i < s->count; i++) usable += !s->mods[i].problem[0];
@@ -4528,14 +4677,72 @@ static void draw_mods(void) {
                       "从主页启动时游戏读取已安装文件。如需在此使用模组，请将其设为宿主（-），再把此副本切换进去。");
 }
 
+static bool mods_cheat_toggleable(const ModInfo *m) {
+    return m && m->is_cheat && m->is_pchtxt && m->cheat_count > 1;
+}
+
+static void cheat_dlg_toggle(void) {
+    int cnt = cheat_dlg_count();
+    if (!cnt) return;
+    if (U.cheat_dlg_sel >= cnt) U.cheat_dlg_sel = cnt - 1;
+    int i = U.cheat_dlg_sel;
+    U.cheat_dlg_on[i] = !U.cheat_dlg_on[i];
+    if (!cheat_dlg_save()) {
+        U.cheat_dlg_on[i] = !U.cheat_dlg_on[i];
+        message(C_BAD, "未更改", "无法写入 mods.ini。");
+    }
+}
+
+static void cheat_dlg_toggle_all(void) {
+    int cnt = cheat_dlg_count();
+    if (!cnt) return;
+    bool all_on = true, old[CHEAT_MAX_SECTIONS];
+    for (int i = 0; i < cnt && i < CHEAT_MAX_SECTIONS; i++) {
+        old[i] = U.cheat_dlg_on[i];
+        all_on &= U.cheat_dlg_on[i];
+    }
+    for (int i = 0; i < cnt && i < CHEAT_MAX_SECTIONS; i++) U.cheat_dlg_on[i] = !all_on;
+    if (!cheat_dlg_save()) {
+        for (int i = 0; i < cnt && i < CHEAT_MAX_SECTIONS; i++) U.cheat_dlg_on[i] = old[i];
+        message(C_BAD, "未更改", "无法写入 mods.ini。");
+    }
+}
+
 static void mods_toggle(void) {
-    if (!U.mod_row_count) return;
-    const ModRow *mr = &U.mod_rows[U.sel[TAB_MODS]];
+    int count = mod_view_count();
+    if (!count) return;
+    if (U.sel[TAB_MODS] >= count) U.sel[TAB_MODS] = count - 1;
+    const ModRow *mr = mod_view_row(U.sel[TAB_MODS]);
     if (mr->mod < 0) return;
     ModSet *s = &U.mod_sets[mr->game];
     ModInfo *m = &s->mods[mr->mod];
     if (m->problem[0]) { message(C_WARN, m->name, "%s", m->problem); return; }
     const KaihenTitle *kt = row_kaihen(mr->game);
+    if (m->is_cheat && m->is_pchtxt && m->cheat_count > 1) {
+        U.cheat_dlg_game = mr->game;
+        U.cheat_dlg_mod = mr->mod;
+        U.cheat_dlg_sel = 0;
+        U.cheat_dlg_top = 0;
+        g_scroll_drag = false;
+        for (int i = 0; i < m->cheat_count && i < CHEAT_MAX_SECTIONS; i++) U.cheat_dlg_on[i] = m->cheats[i].on;
+        U.dlg = DLG_CHEATS;
+        U.dlg_color = C_ACCENT;
+        snprintf(U.dlg_title, sizeof(U.dlg_title), "金手指内容");
+        return;
+    }
+    if (m->is_cheat && m->is_pchtxt && m->cheat_count == 1) {
+        bool on = !m->cheats[0].on;
+        bool ok = kt ? mods_cheat_save(kt->rec, m->name, &on, 1)
+                     : lib_mods_cheat_save(&U.lib, mr->game, m->name, &on, 1);
+        if (!ok) {
+            message(C_BAD, "未更改", "无法写入 mods.ini。");
+            return;
+        }
+        m->cheats[0].on = on;
+        m->on = on;
+        mods_update_pending(s);
+        return;
+    }
     if (kt ? !mods_set_on(kt->rec, m->name, !m->on) : !lib_mods_set_on(&U.lib, mr->game, m->name, !m->on)) {
         message(C_BAD, "未更改", "无法写入 mods.ini。");
         return;
@@ -4545,9 +4752,11 @@ static void mods_toggle(void) {
 }
 
 static void mods_confirm(void) {
-    if (!U.mod_row_count) return;
+    int count = mod_view_count();
+    if (!count) return;
+    if (U.sel[TAB_MODS] >= count) U.sel[TAB_MODS] = count - 1;
     Library *L = &U.lib;
-    int gi = U.mod_rows[U.sel[TAB_MODS]].game;
+    int gi = mod_view_row(U.sel[TAB_MODS])->game;
     const Game *g = row_game(gi);
     const ModSet *s = &U.mod_sets[gi];
     const char *why = row_blocker(gi);
@@ -4664,13 +4873,15 @@ void ui_draw(void) {
     }
     case TAB_MODS: {
         draw_mods();
-        const ModRow *mr = U.mod_row_count ? &U.mod_rows[U.sel[TAB_MODS]] : NULL;
+        int count = mod_view_count();
+        const ModRow *mr = count ? mod_view_row(U.sel[TAB_MODS]) : NULL;
         bool on = mr && mr->mod >= 0 && U.mod_sets[mr->game].mods[mr->mod].on;
-        Hint h[] = {{"A", on ? "关闭" : "开启"}, {"X", mr && row_kaihen(mr->game) ? "拷贝" : "内置"},
-                    {"Y", "刷新"}, {"LR", "翻页"},
+        bool sel_open = mr && mr->mod >= 0 && mods_cheat_toggleable(&U.mod_sets[mr->game].mods[mr->mod]);
+        Hint h[] = {{"A", sel_open ? "选择" : on ? "关闭" : "开启"}, {"X", mr && row_kaihen(mr->game) ? "拷贝" : "内置"},
+                    {"ZR", U.mod_view ? "模组" : "金手指"}, {"Y", "刷新"}, {"LR", "翻页"},
                     {"+", "退出"}};
         bool a = mr && mr->mod >= 0 && !U.mod_sets[mr->game].mods[mr->mod].problem[0];
-        draw_footer(!mr ? h + 2 : a ? h : h + 1, !mr ? 3 : a ? 5 : 4);
+        draw_footer(!mr ? h + 2 : a ? h : h + 1, !mr ? 4 : a ? 6 : 5);
         break;
     }
     }
@@ -4712,6 +4923,26 @@ void ui_handle_drag(void) {
     plat_touch_get(&t);
 
     /* Host-picker scrollbar: drag thumb / track (dialog keeps its scrollbar). */
+    if (U.dlg == DLG_CHEATS) {
+        const int pad = 36, rowh = 58;
+        Rect area = {g_dlg_rect.x + pad, g_dlg_rect.y + pad + 52 + 32, g_dlg_rect.w - pad * 2, rowh * HOST_ROWS};
+        if (!g_scroll_drag) {
+            if (t.down && scrollbar_hit(area, t.x, t.y)) {
+                g_scroll_drag = true;
+                g_scroll_area = area;
+                g_scroll_count = cheat_dlg_count();
+                g_scroll_per = HOST_ROWS;
+            }
+        }
+        if (g_scroll_drag) {
+            int target = scrollbar_target_top(g_scroll_area, t.y, g_scroll_count, g_scroll_per);
+            U.cheat_dlg_top = target;
+            if (U.cheat_dlg_sel < target) U.cheat_dlg_sel = target;
+            if (U.cheat_dlg_sel >= target + g_scroll_per) U.cheat_dlg_sel = target + g_scroll_per - 1;
+            if (!t.touching) g_scroll_drag = false;
+        }
+        return;
+    }
     if (U.dlg == DLG_HOSTS) {
         const int pad = 36, rowh = 58;
         Rect area = {g_dlg_rect.x + pad, g_dlg_rect.y + pad + 52 + 32, g_dlg_rect.w - pad * 2, rowh * HOST_ROWS};
@@ -4784,10 +5015,17 @@ bool ui_handle_touch(int x, int y) {
                 return btn != BTN_PLUS;
             }
         }
-        if (U.dlg == DLG_HOSTS || U.dlg == DLG_LANG) {
+        if (U.dlg == DLG_HOSTS || U.dlg == DLG_LANG || U.dlg == DLG_CHEATS) {
             for (int i = 0; i < g_dlg_row_n; i++) {
                 if (!hit_inside(g_dlg_row_rects[i], x, y)) continue;
                 int idx = g_dlg_row_idx[i];
+                if (U.dlg == DLG_CHEATS) {
+                    U.cheat_dlg_sel = idx;
+                    if (U.cheat_dlg_sel < U.cheat_dlg_top) U.cheat_dlg_top = U.cheat_dlg_sel;
+                    if (U.cheat_dlg_sel >= U.cheat_dlg_top + HOST_ROWS) U.cheat_dlg_top = U.cheat_dlg_sel - HOST_ROWS + 1;
+                    cheat_dlg_toggle();
+                    return true;
+                }
                 if (U.dlg == DLG_HOSTS) {
                     if (U.host_sel != idx) {
                         U.host_sel = idx;
@@ -4846,7 +5084,7 @@ bool ui_handle_touch(int x, int y) {
         count = U.lib.backup_count;
         area_x = RIGHT_X; area_y = LIST_Y + 96; area_w = RIGHT_W; rowh = 72;
     } else if (U.tab == TAB_MODS) {
-        count = U.mod_row_count;
+        count = mod_view_count();
         rowh = 76;
         area_h = (LIST_H / rowh) * rowh;
     } else if (U.tab == TAB_USB) {
@@ -4928,6 +5166,20 @@ bool ui_input(uint64_t b) {
         if (U.icon_sel >= U.icon_top + HOST_ROWS) U.icon_top = U.icon_sel - HOST_ROWS + 1;
         if ((b & BTN_A) && U.icon_count) home_style_icon_pick();
         else if (b & BTN_B) home_style_show();
+        return true;
+    }
+    if (U.dlg == DLG_CHEATS) {
+        int cnt = cheat_dlg_count();
+        int dy = (b & BTN_DOWN ? 1 : 0) - (b & BTN_UP ? 1 : 0);
+        if (dy && cnt) U.cheat_dlg_sel = (U.cheat_dlg_sel + dy + cnt) % cnt;
+        if (U.cheat_dlg_sel < U.cheat_dlg_top) U.cheat_dlg_top = U.cheat_dlg_sel;
+        if (U.cheat_dlg_sel >= U.cheat_dlg_top + HOST_ROWS) U.cheat_dlg_top = U.cheat_dlg_sel - HOST_ROWS + 1;
+        if (b & BTN_A) cheat_dlg_toggle();
+        else if (b & BTN_Y) cheat_dlg_toggle_all();
+        else if (b & BTN_B) {
+            U.dlg = DLG_NONE;
+            U.mods_loaded = false;
+        }
         return true;
     }
     if (U.dlg == DLG_HOSTS) {
@@ -5104,6 +5356,10 @@ bool ui_input(uint64_t b) {
         library_language();
         return true;
     }
+    if ((b & BTN_ZR) && U.tab == TAB_MODS) {
+        mods_switch_view();
+        return true;
+    }
     if (b & BTN_PLUS) return false;
     if (b & BTN_L) {
         U.tab = (U.tab + TAB_COUNT - 1) % TAB_COUNT;
@@ -5126,7 +5382,7 @@ bool ui_input(uint64_t b) {
     int count = U.tab == TAB_LIBRARY ? lib_rows() : U.tab == TAB_CONVERT ? U.nsp_count
               : U.tab == TAB_USB ? g_usb_n
               : U.tab == TAB_HOME ? U.home_count + 1
-              : U.tab == TAB_MODS ? U.mod_row_count : U.lib.backup_count;
+              : U.tab == TAB_MODS ? mod_view_count() : U.lib.backup_count;
     if (dy && count) {
         U.sel[U.tab] = (U.sel[U.tab] + dy + count) % count;
         U.scroll_px[U.tab] = 0;

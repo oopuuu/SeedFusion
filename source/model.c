@@ -1073,6 +1073,12 @@ bool lib_mods_set_on(Library *L, int idx, const char *name, bool on) {
     return mods_set_on(gdir, name, on);
 }
 
+bool lib_mods_cheat_save(Library *L, int idx, const char *name, const bool *sel, int n) {
+    char gdir[160];
+    snprintf(gdir, sizeof(gdir), "%s/%s", GAMES_DIR, L->games[idx].id);
+    return mods_cheat_save(gdir, name, sel, n);
+}
+
 bool lib_mods_apply(Library *L, int idx, const ModSet *set, ProgressFn cb, ModResult *res, char *err, size_t errn) {
     Game *g = &L->games[idx];
     memset(res, 0, sizeof(*res));
@@ -1165,35 +1171,43 @@ bool lib_name_ok(const char *s) {
 }
 
 int lib_kaihen_titles(const Library *L, KaihenTitle **out) {
-    VfsEntry *e = NULL;
-    int n = 0, count = 0, cap = 0;
+    int count = 0, cap = 0;
     *out = NULL;
-    if (vfs_list(VFS_SD, MODS_DIR, &e, &n) != 0) return 0;
     AppEntry *apps = NULL;
     int napps = apps_list(&apps);
-    for (int i = 0; i < n; i++) {
-        char *end = NULL;
-        uint64_t id = strtoull(e[i].name, &end, 16);
-        if (!e[i].is_dir || strlen(e[i].name) != 16 || (end && *end) || !klfs_covers(id)) continue;
-        if (L->hs.klfs_on && !klfs_serves(id)) continue;
-        bool library = false;
-        for (int k = 0; k < L->count; k++) {
-            const Game *g = &L->games[k];
-            library |= !g->builtin && !g->unknown && same_s2_app(g->title_id, id) && (g->host >= 0 || g->parked);
+    const char *dirs[2] = {MODS_DIR, CHEATS_DIR};
+    for (int d = 0; d < 2; d++) {
+        VfsEntry *e = NULL;
+        int n = 0;
+        if (vfs_list(VFS_SD, dirs[d], &e, &n) != 0) continue;
+        for (int i = 0; i < n; i++) {
+            char *end = NULL;
+            uint64_t id = strtoull(e[i].name, &end, 16);
+            if (!e[i].is_dir || strlen(e[i].name) != 16 || (end && *end) || !klfs_covers(id)) continue;
+            if (L->hs.klfs_on && !klfs_serves(id)) continue;
+            bool seen = false;
+            for (int k = 0; k < count; k++)
+                if ((*out)[k].id == id) seen = true;
+            if (seen) continue;
+            bool library = false;
+            for (int k = 0; k < L->count; k++) {
+                const Game *g = &L->games[k];
+                library |= !g->builtin && !g->unknown && same_s2_app(g->title_id, id) && (g->host >= 0 || g->parked);
+            }
+            if (library || !grow(out, &cap, count + 1, sizeof(KaihenTitle))) continue;
+            KaihenTitle *t = &(*out)[count++];
+            memset(t, 0, sizeof(*t));
+            t->id = id;
+            klfs_dir(id, t->dir, sizeof(t->dir));
+            snprintf(t->rec, sizeof(t->rec), "%s/kaihen-mods/%016llx", SS_ROOT, (unsigned long long)id);
+            snprintf(t->name, sizeof(t->name), "已安装游戏 %016llX", (unsigned long long)id);
+            for (int a = 0; a < napps; a++)
+                if ((apps[a].id & ~0xfffull) == (id & ~0xfffull) && apps[a].name[0])
+                    snprintf(t->name, sizeof(t->name), "%s", apps[a].name);
         }
-        if (library || !grow(out, &cap, count + 1, sizeof(KaihenTitle))) continue;
-        KaihenTitle *t = &(*out)[count++];
-        memset(t, 0, sizeof(*t));
-        t->id = id;
-        klfs_dir(id, t->dir, sizeof(t->dir));
-        snprintf(t->rec, sizeof(t->rec), "%s/kaihen-mods/%016llx", SS_ROOT, (unsigned long long)id);
-        snprintf(t->name, sizeof(t->name), "已安装游戏 %016llX", (unsigned long long)id);
-        for (int a = 0; a < napps; a++)
-            if ((apps[a].id & ~0xfffull) == (id & ~0xfffull) && apps[a].name[0])
-                snprintf(t->name, sizeof(t->name), "%s", apps[a].name);
+        free(e);
     }
     free(apps);
-    free(e);
     return count;
 }
 

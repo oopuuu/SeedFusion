@@ -765,6 +765,12 @@ const I18nPair i18n_exact[] = {
     {"，无 CNMT", ", no CNMT"},
     {"，无票据", ", no ticket"},
     {"，来自 ", ", from"},
+    {"金手指", "Cheats"},
+    {"金手指内容", "Cheats in this file"},
+    {"全开", "All on"},
+    {"全关", "All off"},
+    {"尚无金手指", "No cheats yet"},
+    {"推荐使用 .pchtxt：文件名可自由取名，补丁里已写明 Build ID。.ips / .ips32 需以 Build ID 或模块名命名。", "Recommended: .pchtxt lets you use any filename because the patch identifies its Build ID itself. .ips / .ips32 must be named after the Build ID or module name."},
 };
 const int i18n_exact_count = (int)(sizeof(i18n_exact) / sizeof(i18n_exact[0]));
 
@@ -778,6 +784,7 @@ const I18nTemplate i18n_templates[] = {
     {"%d 个模组%s%s写入 SD 卡上的游戏文件%s%s%s。已关闭的模组会被移出。\\n\\n按 B 停止。", "\037A mod(s)\037B\037C to the game files on the SD card\037D\037E\037F. Disabled mods will be removed.\\n\\nPress B to stop.", 7, {"", " 个模组", "", "写入 SD 卡上的游戏文件", "", "", "。已关闭的模组会被移出。\\n\\n按 B 停止。"}},
     {"%d 个模组%s%s进入该游戏的 kaiHEN 目录%s%s%s。游戏启动时由 kaiHEN 加载；已关闭的模组会被移出。\\n\\n按 B 停止。", "\037A mod(s)\037B\037C into this game's kaiHEN folder\037D\037E\037F. kaiHEN loads them when the game starts; disabled mods will be removed.\\n\\nPress B to stop.", 7, {"", " 个模组", "", "进入该游戏的 kaiHEN 目录", "", "", "。游戏启动时由 kaiHEN 加载；已关闭的模组会被移出。\\n\\n按 B 停止。"}},
     {"%d 个模组%s，位于 %s。", "\037A mod(s)\037B, in \037C.", 4, {"", " 个模组", "，位于 ", "。"}},
+    {"%d 处修改", "\037A change(s)", 2, {"", " 处修改"}},
     {"%d 个模组%s：%s；%d 个文件%s（%s），%d 个代码模块%s，%d 项补丁%s。游戏启动时加载。%s%s", "\037A mod(s)\037B: \037C; \037D file(s)\037E (\037F), \037G code module(s)\037H, \037I patch(es)\037J. Loaded when the game starts.\037K\037L", 13, {"", " 个模组", "：", "；", " 个文件", "（", "），", " 个代码模块", "，", " 项补丁", "。游戏启动时加载。", "", ""}},
     {"%d 项补丁%s：%s（系统 %s）%s", "\037A patch(es)\037B: \037C (system \037D)\037E", 6, {"", " 项补丁", "：", "（系统 ", "）", ""}},
     {"%s\n\n它已经在卡上的库里，可以在库页按 A 单独切换它。", "\037A\n\nIt is already in the library on the card; press A on the Library tab to switch to it separately.", 2, {"", "\n\n它已经在卡上的库里，可以在库页按 A 单独切换它。"}},
@@ -1231,5 +1238,6 @@ const I18nTemplate i18n_templates[] = {
     {"需要重读已删掉的分块 %llu", "Need to re-read deleted chunk \037A", 2, {"需要重读已删掉的分块 ", ""}},
     {"页：%s（上一页是崩溃现场时，这一行就是它）", "Page: \037A (if the previous page is the crash site, this line is it)", 2, {"页：", "（上一页是崩溃现场时，这一行就是它）"}},
     {"，替换 %s（存档已保留）", ", replacing \037A (saves kept)", 2, {"，替换 ", "（存档已保留）"}},
+    {"将金手指文件（.pchtxt / .ips / .ips32）放入 SD:%s/<标题 ID>/ 下，按 A 开启或选择，按 X 写入游戏，重启游戏后生效；标题 ID 见游戏库页面。", "Put cheat files (.pchtxt / .ips / .ips32) under SD:\037A/<Title ID>/. Press A to toggle or choose cheats and X to write them into the game; restart the game to take effect. Title IDs are shown on the Library tab.", 2, {"将金手指文件（.pchtxt / .ips / .ips32）放入 SD:", "/<标题 ID>/ 下，按 A 开启或选择，按 X 写入游戏，重启游戏后生效；标题 ID 见游戏库页面。"}},
 };
 const int i18n_template_count = (int)(sizeof(i18n_templates) / sizeof(i18n_templates[0]));

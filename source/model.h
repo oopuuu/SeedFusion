@@ -127,6 +127,7 @@ bool lib_delete(Library *L, int idx, bool saves, char *err, size_t errn);
 int lib_mods_scan(const Library *L, int idx, ModSet *out);
 const char *lib_mods_blocker(const Library *L, int idx);
 bool lib_mods_set_on(Library *L, int idx, const char *name, bool on);
+bool lib_mods_cheat_save(Library *L, int idx, const char *name, const bool *sel, int n);
 bool lib_mods_apply(Library *L, int idx, const ModSet *set, ProgressFn cb, ModResult *res, char *err, size_t errn);
 bool lib_region_available(const Library *L, int idx);
 bool lib_region_on(const Library *L, int idx);

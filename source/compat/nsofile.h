@@ -44,6 +44,7 @@ typedef struct NsoImage {
 /* Allocates out->image. Checks the segment hashes the file asks to be checked. */
 int nso_load(const uint8_t *file, size_t file_size, NsoImage *out, char *error, size_t error_size);
 void nso_free(NsoImage *nso);
+uint64_t nso_dynamic_entries(const NsoImage *nso, uint64_t dyn, unsigned step);
 /* Whether the module is 32-bit code (from its dynamic section). */
 int nso_is32(const NsoImage *nso);
 /* Writes a new NSO file. A segment whose bit is clear in changed keeps its bytes from the original

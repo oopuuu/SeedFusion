@@ -31,7 +31,8 @@ static bool mod_open(const NsoImage *nso, Mod *m) {
     uint64_t dyn = (uint64_t)mod0 + (uint64_t)(int64_t)(int32_t)rd32(img + mod0 + 4);
     uint64_t hash = 0;
     size_t step = m->wide ? 16 : 8;
-    for (int i = 0; i < 128 && dyn + step * (uint64_t)(i + 1) <= size; i++) {
+    uint64_t entries = nso_dynamic_entries(nso, dyn, (unsigned)step);
+    for (uint64_t i = 0; i < entries; i++) {
         const uint8_t *e = img + dyn + step * i;
         uint64_t tag = m->wide ? rd64(e) : rd32(e), val = m->wide ? rd64(e + 8) : rd32(e + 4);
         if (!tag) break;

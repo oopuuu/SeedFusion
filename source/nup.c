@@ -162,12 +162,12 @@ void nup_close(Nup *n) {
     free(n);
 }
 
-static void repair_counts(Nup *n) {
+static void repair_counts(Nup *n, uint64_t capacity) {
     uint32_t wrong[64], nw = 0;
     for (uint32_t d = 0; d < n->ndirs; d++) {
         const uint8_t *e = dir_at(n, d);
         uint64_t first = rd32(e + 8), ends = first + rd32(e + 12);
-        uint64_t next = d + 1 < n->ndirs ? rd32(dir_at(n, d + 1) + 8) : n->nchildren;
+        uint64_t next = d + 1 < n->ndirs ? rd32(dir_at(n, d + 1) + 8) : capacity;
         if (ends == next || (d + 1 == n->ndirs && ends <= next)) continue;
         if (rd32(e + 12) || next < first || d + 1 == n->ndirs || nw == 64) return;
         wrong[nw++] = d;
@@ -177,6 +177,54 @@ static void repair_counts(Nup *n) {
         wr32(e + 12, rd32(dir_at(n, wrong[k] + 1) + 8) - rd32(e + 8));
     }
     n->repaired = nw;
+}
+
+
+static bool check_tree(const Nup *n, char *err, size_t errn) {
+    uint32_t *dirs = malloc(sizeof(*dirs) * n->ndirs);
+    uint8_t *seen = calloc(n->ndirs + n->nfiles, 1);
+    uint8_t *slots = calloc((n->nchildren + 7) / 8, 1);
+    const char *why = "Not enough memory.";
+    if (!dirs || !seen || !slots) goto done;
+
+    why = "The .nup's folders do not form a proper tree: the dump is damaged.";
+    for (uint32_t i = 0; i < n->ndirs; i++) {
+        const uint8_t *d = dir_at(n, i);
+        uint32_t first = rd32(d + 8), count = rd32(d + 12);
+        for (uint32_t k = first; k < first + count; k++) {
+            uint8_t bit = 1u << (k & 7);
+            if ((slots[k >> 3] & bit) || child_at(n, k) >= n->ndirs + n->nfiles) goto done;
+            slots[k >> 3] |= bit;
+        }
+    }
+
+    uint32_t count = 0;
+    for (int i = 0; i < n->count; i++) {
+        uint32_t root = n->titles[i].root;
+        if (seen[root]) goto done;
+        seen[root] = 1;
+        dirs[count++] = root;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t *d = dir_at(n, dirs[i]);
+        uint32_t first = rd32(d + 8), end = first + rd32(d + 12);
+        for (uint32_t k = first; k < end; k++) {
+            uint32_t v = child_at(n, k);
+            if (seen[v]) goto done;
+            seen[v] = 1;
+            if (v < n->ndirs) dirs[count++] = v;
+        }
+        for (uint32_t k = first; k < end; k++) {
+            uint32_t v = child_at(n, k);
+            if (v >= n->ndirs) seen[v] = 0;
+        }
+    }
+    why = NULL;
+done:
+    free(slots);
+    free(seen);
+    free(dirs);
+    return !why || fail(err, errn, why);
 }
 
 static int update_for_empty_base(const Nup *n, uint64_t id) {
@@ -250,27 +298,26 @@ Nup *nup_open(NupReadFn read, void *user, uint64_t size, char *err, size_t errn)
         goto bad;
     }
     uint32_t ntitles = rd32(t + 4);
-    n->ndirs = rd32(t + 8);
+    uint64_t ndirs = rd64(t + 8);
     n->nfiles = rd64(t + 0x10);
     uint64_t names_off = rd64(t + 0x18);
     n->names_size = rd64(t + 0x20);
     if (memcmp(t, "TOC\x01", 4) || !ntitles || ntitles != rd32(h + 0x48) ||
-        n->ndirs < 2 * ntitles || n->ndirs > MAX_ENTRIES || n->nfiles > MAX_ENTRIES) {
+        ndirs < 2ull * ntitles || ndirs > MAX_ENTRIES || n->nfiles > MAX_ENTRIES) {
         fail(err, errn, "The .nup's file table has a layout SeedSwap does not know.");
         goto bad;
     }
-    n->nchildren = (uint64_t)n->ndirs + n->nfiles - ntitles;
-    uint64_t at = 0x30 + 0x40ull * ntitles;
-    n->dirs = t + at;
-    at += 0x18ull * n->ndirs;
-    n->files = t + at;
-    at += 0x50ull * n->nfiles;
-    n->children = t + at;
-    at += 4 * n->nchildren;
-    if (at > names_off || names_off > toc_size || n->names_size > toc_size - names_off) {
+    n->ndirs = (uint32_t)ndirs;
+    uint64_t dirs_off = 0x30 + 0x40ull * ntitles;
+    uint64_t files_off = dirs_off + 0x18 * ndirs;
+    uint64_t children_off = files_off + 0x50 * n->nfiles;
+    if (children_off > names_off || names_off > toc_size || n->names_size > toc_size - names_off) {
         fail(err, errn, "The .nup's file table is inconsistent: the dump is damaged.");
         goto bad;
     }
+    n->dirs = t + dirs_off;
+    n->files = t + files_off;
+    n->children = t + children_off;
     n->names = t + names_off;
     n->titles = calloc(ntitles, sizeof(NupTitle));
     n->blob_off = calloc(ntitles, sizeof(uint64_t));
@@ -279,7 +326,13 @@ Nup *nup_open(NupReadFn read, void *user, uint64_t size, char *err, size_t errn)
         fail(err, errn, "Not enough memory.");
         goto bad;
     }
-    repair_counts(n);
+    uint64_t capacity = (names_off - children_off) / 4;
+    repair_counts(n, capacity);
+    for (uint32_t i = 0; i < n->ndirs; i++) n->nchildren += rd32(dir_at(n, i) + 12);
+    if (n->nchildren > capacity) {
+        fail(err, errn, "A folder entry in the .nup is damaged.");
+        goto bad;
+    }
     for (uint32_t i = 0; i < n->ndirs; i++) {
         const uint8_t *e = dir_at(n, i);
         if ((rd32(e + 4) && !name_ok(n, e)) || (uint64_t)rd32(e + 8) + rd32(e + 12) > n->nchildren) {
@@ -301,17 +354,8 @@ Nup *nup_open(NupReadFn read, void *user, uint64_t size, char *err, size_t errn)
             goto bad;
         }
     }
-    uint8_t *parents = calloc(n->ndirs, 1);
-    if (!parents) {
-        fail(err, errn, "Not enough memory.");
-        goto bad;
-    }
     bool tree = true;
-    for (uint64_t i = 0; tree && i < n->nchildren; i++) {
-        uint32_t v = child_at(n, i);
-        if ((uint64_t)v >= (uint64_t)n->ndirs + n->nfiles) tree = false;
-        else if (v < n->ndirs && parents[v]++) tree = false;
-    }
+
     n->base = n->newest = -1;
     for (uint32_t i = 0; tree && i < ntitles; i++) {
         const uint8_t *r = t + 0x30 + 0x40 * i;
@@ -325,7 +369,6 @@ Nup *nup_open(NupReadFn read, void *user, uint64_t size, char *err, size_t errn)
         x->update = kind == 1;
         x->addon = kind == 2;
         if (kind > 2) {
-            free(parents);
             fail(err, errn, "The .nup holds a kind of content SeedSwap does not know.");
             goto bad;
         }
@@ -333,7 +376,7 @@ Nup *nup_open(NupReadFn read, void *user, uint64_t size, char *err, size_t errn)
         n->blob_size[i] = rd32(r + 40);
         bool no_code = x->addon && x->exefs == NUP_NONE;
         bool no_data = kind == 0 && !(x->title_id & 0x800) && x->romfs == NUP_NONE;
-        if (x->root >= n->ndirs || parents[x->root] || (!no_code && x->exefs >= n->ndirs) ||
+        if (x->root >= n->ndirs || (!no_code && x->exefs >= n->ndirs) ||
             (!no_data && x->romfs >= n->ndirs) || n->blob_off[i] > size ||
             n->blob_size[i] > size - n->blob_off[i] || n->blob_size[i] > META_MAX) {
             tree = false;
@@ -354,11 +397,11 @@ Nup *nup_open(NupReadFn read, void *user, uint64_t size, char *err, size_t errn)
         }
         n->count++;
     }
-    free(parents);
     if (!tree) {
         fail(err, errn, "The .nup's folders do not form a proper tree: the dump is damaged.");
         goto bad;
     }
+    if (!check_tree(n, err, errn)) goto bad;
     n->under = -1;
     int base_s2 = -1, base0 = -1, base_prog = -1;
     for (int i = 0; i < n->count; i++) {

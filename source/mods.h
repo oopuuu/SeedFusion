@@ -6,6 +6,14 @@
 
 #include "util.h"
 
+#define CHEAT_MAX_SECTIONS 64
+
+typedef struct {
+    char name[48];
+    bool on;
+    int records;
+} CheatSection;
+
 typedef struct {
     char name[64];
     char root[256];
@@ -14,6 +22,11 @@ typedef struct {
     int modules;
     int patches;
     uint32_t fingerprint;
+    uint32_t cheat_base;
+    bool is_cheat;
+    bool is_pchtxt;
+    int cheat_count;
+    CheatSection cheats[CHEAT_MAX_SECTIONS];
     bool on;
     bool applied;
     char problem[160];
@@ -39,6 +52,7 @@ int mods_scan(uint64_t title_id, const char *game_dir, ModSet *out);
 void mods_set_free(ModSet *set);
 bool mods_set_copy(ModSet *dst, const ModSet *src);
 bool mods_set_on(const char *game_dir, const char *name, bool on);
+bool mods_cheat_save(const char *game_dir, const char *name, const bool *sel, int n);
 void mods_update_pending(ModSet *set);
 bool mods_apply(const char *folder, const char *game_dir, uint64_t title_id, const ModSet *set, ProgressFn cb,
                 ModResult *res, char *err, size_t errn);
@@ -72,4 +86,7 @@ typedef struct {
 
 bool ips_parse(const uint8_t *d, size_t n, IpsPatch *out, char *err, size_t errn);
 bool pchtxt_parse(const char *text, size_t n, IpsPatch *out, char *err, size_t errn);
+bool pchtxt_parse_sel(const char *text, size_t n, const bool *keep, int keep_n, IpsPatch *out, char *err,
+                      size_t errn);
+int pchtxt_sections(const char *text, size_t n, CheatSection *out, int max, char *err, size_t errn);
 void ips_free(IpsPatch *p);

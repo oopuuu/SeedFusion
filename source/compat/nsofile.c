@@ -305,6 +305,25 @@ void nso_free(NsoImage *nso) {
     nso->image = NULL;
 }
 
+uint64_t nso_dynamic_entries(const NsoImage *nso, uint64_t dyn, unsigned step) {
+    if (step != 8 && step != 16)
+        return 0;
+    for (int s = 0; s < 3; s++) {
+        uint64_t start = nso->mem[s], end = start + nso->size[s];
+        if (dyn < start || dyn >= end)
+            continue;
+        if (end > nso->image_size)
+            end = nso->image_size;
+        for (uint64_t n = 0; dyn + step * (n + 1) <= end; n++) {
+            const uint8_t *entry = nso->image + dyn + step * n;
+            if (!(step == 16 ? rd64(entry) : rd32(entry)))
+                return n + 1;
+        }
+        return 0;
+    }
+    return 0;
+}
+
 int nso_is32(const NsoImage *nso) {
     /* The same test as the PC tools: does the dynamic section read as 32-bit entries? */
     if (nso->image_size < 8)
@@ -314,14 +333,15 @@ int nso_is32(const NsoImage *nso) {
         return 0;
     uint64_t dynamic = (uint64_t)mod0 + (int32_t)rd32(nso->image + mod0 + 4);
     int strtab32 = 0, symtab32 = 0, strtab64 = 0, symtab64 = 0;
-    for (int i = 0; i < 64 && dynamic + 8 * (uint64_t)(i + 1) <= nso->image_size; i++) {
+    uint64_t count32 = nso_dynamic_entries(nso, dynamic, 8), count64 = nso_dynamic_entries(nso, dynamic, 16);
+    for (uint64_t i = 0; i < count32; i++) {
         int32_t tag = (int32_t)rd32(nso->image + dynamic + 8 * i);
         if (!tag)
             break;
         strtab32 |= tag == 5;
         symtab32 |= tag == 6;
     }
-    for (int i = 0; i < 64 && dynamic + 16 * (uint64_t)(i + 1) <= nso->image_size; i++) {
+    for (uint64_t i = 0; i < count64; i++) {
         int64_t tag = (int64_t)rd64(nso->image + dynamic + 16 * i);
         if (!tag)
             break;

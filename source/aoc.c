@@ -62,7 +62,8 @@ static bool syms_open(const NsoImage *nso, Syms *s) {
     uint64_t dyn = (uint64_t)mod0 + (uint64_t)(int64_t)(int32_t)rd32(nso->image + mod0 + 4);
     uint64_t hash = 0;
     bool has_hash = false;
-    for (int i = 0; i < 128 && dyn + 16 * (uint64_t)(i + 1) <= s->size; i++) {
+    uint64_t entries = nso_dynamic_entries(nso, dyn, 16);
+    for (uint64_t i = 0; i < entries; i++) {
         uint64_t tag = rd64(nso->image + dyn + 16 * i), val = rd64(nso->image + dyn + 16 * i + 8);
         if (!tag) break;
         switch (tag) {
@@ -300,6 +301,38 @@ static void scan_mount_rom_calls(const NsoImage *main, long stub, MountScan *ms)
     }
 }
 
+static bool path_string_at(const uint8_t *seg, const uint8_t *end, const uint8_t *p, const char *key, size_t k,
+                           bool wide) {
+    const size_t u = wide ? 2 : 1;
+    if (p - seg >= (ptrdiff_t)u && char_at(seg, end, p - u, wide) != 0) return false;
+    for (size_t i = 0; i < k; i++)
+        if (char_at(seg, end, p + i * u, wide) != (uint8_t)key[i]) return false;
+    for (size_t len = 0;; len++) {
+        int c = char_at(seg, end, p + (k + len) * u, wide);
+        if (c == 0) return len > 0;
+        if (c < 0x20 || c > 0x7e) return false;
+    }
+}
+
+static bool used_in_paths(const NsoImage *main, const char *name) {
+    char key[40];
+    int k = snprintf(key, sizeof(key), "%s:/", name);
+    if (k <= 3 || k >= (int)sizeof(key)) return false;
+    if ((uint64_t)main->mem[1] + main->size[1] > main->image_size) return false;
+    const uint8_t *seg = main->image + main->mem[1], *end = seg + main->size[1];
+    for (int wide = 0; wide < 2; wide++) {
+        const size_t u = wide ? 2 : 1;
+        for (const uint8_t *p = seg; end - p >= (ptrdiff_t)(k * u);) {
+            const uint8_t *hit = memchr(p, key[0], (size_t)(end - p));
+            if (!hit) break;
+            p = hit + 1;
+            if (wide && (hit - seg) % 2) continue;
+            if (path_string_at(seg, end, hit, key, (size_t)k, wide)) return true;
+        }
+    }
+    return false;
+}
+
 static bool resolve_mount_scan(const NsoImage *main, const MountScan *ms, bool allow_secondary, char *out,
                                size_t out_sz, char *err, size_t errn) {
     int found = 0;
@@ -323,6 +356,15 @@ static bool resolve_mount_scan(const NsoImage *main, const MountScan *ms, bool a
                     }
                 if (non_conorig == 1) picked = last;
             }
+        }
+        if (picked < 0) {
+            int in_paths = 0, last = -1;
+            for (int i = 0; i < ms->distinct; i++)
+                if (used_in_paths(main, ms->names[i])) {
+                    in_paths++;
+                    last = i;
+                }
+            if (in_paths == 1) picked = last;
         }
         if (picked < 0) {
             snprintf(err, errn, "The game mounts its RomFS under two names (%s, %s).", ms->names[0], ms->names[1]);

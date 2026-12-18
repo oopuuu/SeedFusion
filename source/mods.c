@@ -187,6 +187,8 @@ typedef struct {
     char *src;
     uint64_t size;
     int order;
+    bool *keep;
+    int keep_n;
 } ModFile;
 
 typedef struct {
@@ -207,6 +209,8 @@ static bool list_push(FileList *l, const char *rel, const char *src, uint64_t si
     f->src = strdup(src);
     f->size = size;
     f->order = order;
+    f->keep = NULL;
+    f->keep_n = 0;
     if (!f->rel || !f->src) {
         free(f->rel);
         free(f->src);
@@ -220,6 +224,7 @@ static void list_free(FileList *l) {
     for (int i = 0; i < l->n; i++) {
         free(l->v[i].rel);
         free(l->v[i].src);
+        free(l->v[i].keep);
     }
     free(l->v);
     memset(l, 0, sizeof(*l));
@@ -434,10 +439,159 @@ static bool title_dir(uint64_t tid, char *out, size_t n) {
     return false;
 }
 
+static bool cheat_dir(uint64_t tid, char *out, size_t n) {
+    snprintf(out, n, "%s/%016llx", CHEATS_DIR, (unsigned long long)tid);
+    if (exists(out, true, NULL)) return true;
+    snprintf(out, n, "%s/%016llX", CHEATS_DIR, (unsigned long long)tid);
+    if (exists(out, true, NULL)) return true;
+    if ((tid >> 56) == 0x04 && (tid & 0xFFFull)) {
+        uint64_t app = tid & ~0xFFFull;
+        snprintf(out, n, "%s/%016llx", CHEATS_DIR, (unsigned long long)app);
+        if (exists(out, true, NULL)) return true;
+        snprintf(out, n, "%s/%016llX", CHEATS_DIR, (unsigned long long)app);
+        return exists(out, true, NULL);
+    }
+    return false;
+}
+
+static uint32_t cheat_fp(const char *name, const uint8_t *d, size_t n) {
+    uint32_t h = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)name; *p; p++) h = (h ^ *p) * 16777619u;
+    h = (h ^ ':') * 16777619u;
+    for (size_t i = 0; i < n; i++) h = (h ^ d[i]) * 16777619u;
+    return h;
+}
+
+static uint32_t cheat_fp_sel(const ModInfo *m) {
+    if (!m->is_pchtxt || m->cheat_count <= 0) return m->cheat_base;
+    uint32_t h = m->cheat_base ^ 0x9e3779b9u;
+    h *= 16777619u;
+    for (int i = 0; i < m->cheat_count; i++)
+        h = (h ^ (m->cheats[i].on ? 0xa5u : 0x5au) ^ (uint32_t)i) * 16777619u;
+    return h;
+}
+
+static bool cheat_mask_get(const char *list, const char *name, uint64_t *mask) {
+    size_t nl = strlen(name);
+    for (const char *p = list; p && *p;) {
+        const char *e = strchr(p, '/');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        if (len > nl + 1 && !strncmp(p, name, nl) && p[nl] == ':') {
+            char buf[32];
+            size_t vl = len - nl - 1;
+            if (vl < sizeof(buf)) {
+                memcpy(buf, p + nl + 1, vl);
+                buf[vl] = 0;
+                *mask = strtoull(buf, NULL, 16);
+                return true;
+            }
+        }
+        p = e ? e + 1 : NULL;
+    }
+    return false;
+}
+
+static bool cheat_read(const char *path, const char *name, ModInfo *m, bool keep_sel) {
+    m->patches = 0;
+    m->problem[0] = 0;
+    bool old_on[CHEAT_MAX_SECTIONS];
+    int old_n = keep_sel ? m->cheat_count : 0;
+    if (old_n > CHEAT_MAX_SECTIONS) old_n = CHEAT_MAX_SECTIONS;
+    for (int i = 0; i < old_n; i++) old_on[i] = m->cheats[i].on;
+    m->is_pchtxt = false;
+    m->cheat_count = 0;
+    void *d = NULL;
+    size_t dn = 0;
+    if (!read_blob(VFS_SD, path, PATCH_MAX, &d, &dn)) {
+        snprintf(m->problem, sizeof(m->problem), "Cheat file could not be read.");
+        return false;
+    }
+    m->cheat_base = cheat_fp(name, d, dn);
+    const char *e = ext(name);
+    char why[160] = "";
+    bool ok = false;
+    if (!strcasecmp(e, ".pchtxt")) {
+        m->is_pchtxt = true;
+        int sc = pchtxt_sections(d, dn, m->cheats, CHEAT_MAX_SECTIONS, why, sizeof(why));
+        ok = sc >= 0;
+        if (ok) {
+            m->cheat_count = sc;
+            if (old_n == sc)
+                for (int i = 0; i < sc; i++) m->cheats[i].on = old_on[i];
+        }
+    } else {
+        size_t stem = strlen(name) - strlen(e);
+        char mod[16];
+        uint8_t tmp_id[32];
+        snprintf(mod, sizeof(mod), "%.*s", (int)(stem < 15 ? stem : 15), name);
+        if (stem < 16 && is_module(mod)) {
+            IpsPatch patch;
+            ok = ips_parse(d, dn, &patch, why, sizeof(why));
+            if (ok) ips_free(&patch);
+        } else if (!build_id(name, stem, tmp_id)) {
+            snprintf(why, sizeof(why), "its name isn't a build ID");
+        } else {
+            IpsPatch patch;
+            ok = ips_parse(d, dn, &patch, why, sizeof(why));
+            if (ok) ips_free(&patch);
+        }
+    }
+    free(d);
+    if (!ok) {
+        m->cheat_count = 0;
+        snprintf(m->problem, sizeof(m->problem), "Cannot use this cheat: %s.", why[0] ? why : "unknown error");
+        return false;
+    }
+    m->fingerprint = cheat_fp_sel(m);
+    m->patches = 1;
+    return true;
+}
+
+static void scan_cheats(uint64_t tid, const char *off, const char *applied, const char *cheat_on, ModSet *out) {
+    char dir[96];
+    if (!cheat_dir(tid, dir, sizeof(dir))) return;
+    VfsEntry *e = NULL;
+    int n = 0;
+    if (vfs_list(VFS_SD, dir, &e, &n) != 0) return;
+    if (n > 1) qsort(e, (size_t)n, sizeof(*e), cmp_entry);
+    for (int i = 0; i < n; i++) {
+        if (e[i].is_dir || junk(e[i].name) || !is_patch(e[i].name) || strchr(e[i].name, ':') ||
+            strlen(e[i].name) >= 64)
+            continue;
+        if (!grow(&out->mods, &out->cap, out->count + 1, sizeof(ModInfo))) break;
+        ModInfo *m = &out->mods[out->count++];
+        memset(m, 0, sizeof(*m));
+        snprintf(m->name, sizeof(m->name), "%s", e[i].name);
+        snprintf(m->root, sizeof(m->root), "%s", dir);
+        m->is_cheat = true;
+        char p[PATH_LEN];
+        snprintf(p, sizeof(p), "%s/%s", dir, e[i].name);
+        cheat_read(p, m->name, m, false);
+        if (m->is_pchtxt && m->cheat_count > 0) {
+            uint64_t mask = 0;
+            bool have_mask = cheat_mask_get(cheat_on, m->name, &mask);
+            if (have_mask) {
+                for (int k = 0; k < m->cheat_count; k++) m->cheats[k].on = (mask >> k) & 1u;
+            } else if (in_list(off, m->name)) {
+                for (int k = 0; k < m->cheat_count; k++) m->cheats[k].on = false;
+            }
+            m->on = false;
+            for (int k = 0; k < m->cheat_count; k++) m->on |= m->cheats[k].on;
+            m->fingerprint = cheat_fp_sel(m);
+        } else {
+            m->on = !in_list(off, m->name);
+        }
+        uint32_t fp = 0;
+        m->applied = applied_fp(applied, m->name, &fp) && fp == m->fingerprint;
+    }
+    free(e);
+}
+
 int mods_scan(uint64_t title_id, const char *game_dir, ModSet *out) {
     memset(out, 0, sizeof(*out));
     char *ini = ini_read(game_dir);
-    char *off = ini_dup(ini, "off"), *applied = ini_dup(ini, "applied"), state[16] = "";
+    char *off = ini_dup(ini, "off"), *applied = ini_dup(ini, "applied"), *cheat_on = ini_dup(ini, "cheat_on"),
+         state[16] = "";
     ini_get(ini, "state", state, sizeof(state));
     out->applied = applied_count(applied);
     out->partial = !strcmp(state, "applying");
@@ -463,9 +617,11 @@ int mods_scan(uint64_t title_id, const char *game_dir, ModSet *out) {
             free(e);
         }
     }
+    if (title_id) scan_cheats(title_id, off, applied, cheat_on, out);
     mods_update_pending(out);
     free(off);
     free(applied);
+    free(cheat_on);
     free(ini);
     return out->count;
 }
@@ -521,6 +677,59 @@ bool mods_set_on(const char *game_dir, const char *name, bool on) {
     bool ok = ini_write(game_dir, ini);
     free(off);
     free(next);
+    free(ini);
+    return ok;
+}
+
+bool mods_cheat_save(const char *game_dir, const char *name, const bool *sel, int n) {
+    char *ini = ini_read(game_dir);
+    size_t nl = strlen(name);
+    char *off = ini_dup(ini, "off");
+    size_t offcap = (off ? strlen(off) : 0) + 2;
+    char *noff = malloc(offcap);
+    if (!noff) {
+        free(off);
+        free(ini);
+        return false;
+    }
+    noff[0] = 0;
+    for (const char *p = off; p && *p;) {
+        const char *e = strchr(p, '/');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        if (len && !(len == nl && !strncmp(p, name, nl)))
+            snprintf(noff + strlen(noff), offcap - strlen(noff), "%s%.*s", noff[0] ? "/" : "", (int)len, p);
+        p = e ? e + 1 : NULL;
+    }
+    ini_set(&ini, "off", noff[0] ? noff : NULL);
+    free(noff);
+    free(off);
+    uint64_t mask = 0;
+    for (int i = 0; i < n && i < 64; i++)
+        if (sel[i]) mask |= 1ULL << i;
+    char tok[128];
+    snprintf(tok, sizeof(tok), "%s:%llX", name, (unsigned long long)mask);
+    char *co = ini_dup(ini, "cheat_on");
+    size_t ccap = (co ? strlen(co) : 0) + strlen(tok) + 4;
+    char *nco = malloc(ccap);
+    if (!nco) {
+        free(co);
+        free(ini);
+        return false;
+    }
+    nco[0] = 0;
+    for (const char *p = co; p && *p;) {
+        const char *e = strchr(p, '/');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        bool mine = len > nl + 1 && !strncmp(p, name, nl) && p[nl] == ':';
+        if (len && !mine)
+            snprintf(nco + strlen(nco), ccap - strlen(nco), "%s%.*s", nco[0] ? "/" : "", (int)len, p);
+        p = e ? e + 1 : NULL;
+    }
+    snprintf(nco + strlen(nco), ccap - strlen(nco), "%s%s", nco[0] ? "/" : "", tok);
+    ini_set(&ini, "cheat_on", nco);
+    bool ok = ini_write(game_dir, ini);
+    free(nco);
+    free(co);
     free(ini);
     return ok;
 }
@@ -951,8 +1160,26 @@ static long pch_string(const char *s, size_t n, uint8_t *buf, size_t cap) {
     return (long)o;
 }
 
-bool pchtxt_parse(const char *text, size_t n, IpsPatch *out, char *err, size_t errn) {
+static void pch_title(char *dst, size_t cap, const char *src, size_t n) {
+    while (n && (src[n - 1] == ' ' || src[n - 1] == '\t' || src[n - 1] == '\r')) n--;
+    while (n && (*src == ' ' || *src == '\t')) src++, n--;
+    if (n >= 2 && src[0] == '[' && src[n - 1] == ']') {
+        src++, n -= 2;
+        while (n && (*src == ' ' || *src == '\t')) src++, n--;
+        while (n && (src[n - 1] == ' ' || src[n - 1] == '\t')) n--;
+    }
+    size_t lim = n < cap ? n : cap - 1;
+    if (lim < n)
+        while (lim > 0 && ((unsigned char)src[lim] & 0xc0) == 0x80) lim--;
+    memcpy(dst, src, lim);
+    dst[lim] = 0;
+}
+
+static bool pchtxt_core(const char *text, size_t n, const bool *keep, int keep_n, IpsPatch *out,
+                        CheatSection *secs, int max_secs, int *sec_count, char *err, size_t errn) {
     memset(out, 0, sizeof(*out));
+    if (sec_count) *sec_count = 0;
+    if (secs && max_secs > 0) memset(secs, 0, (size_t)max_secs * sizeof(*secs));
     if (n >= 3 && (uint8_t)text[0] == 0xef && (uint8_t)text[1] == 0xbb && (uint8_t)text[2] == 0xbf) text += 3, n -= 3;
     if (!(out->store = malloc(n + 16))) {
         snprintf(err, errn, "not enough memory");
@@ -962,13 +1189,52 @@ bool pchtxt_parse(const char *text, size_t n, IpsPatch *out, char *err, size_t e
     bool enabled = false;
     int64_t shift = 0;
     int line_no = 0;
+    int cur = -1, total = 0;
+    bool use_sec = secs && max_secs > 0 && sec_count;
+    char title[48] = "";
+    bool has_title = false;
     for (size_t at = 0; at < n;) {
-        size_t e = at;
+        size_t ls = at, e = at;
         while (e < n && text[e] != '\n' && text[e] != '\r') e++;
         line_no++;
-        const char *s;
-        size_t len = pch_strip(text + at, e - at, &s);
+        const char *linep = text + ls;
+        size_t rn = e - ls;
         at = e < n && text[e] == '\r' && e + 1 < n && text[e + 1] == '\n' ? e + 2 : e + 1;
+        size_t ra = 0;
+        while (ra < rn && (linep[ra] == ' ' || linep[ra] == '\t')) ra++;
+        bool is_title = false;
+        const char *tsrc = NULL;
+        size_t tlen = 0;
+        if (ra + 1 < rn && linep[ra] == '/' && linep[ra + 1] == '/') {
+            is_title = true;
+            tsrc = linep + ra + 2;
+            tlen = rn - ra - 2;
+        } else if (ra < rn && (linep[ra] == '#' || linep[ra] == ';')) {
+            is_title = true;
+            tsrc = linep + ra + 1;
+            tlen = rn - ra - 1;
+        } else if (ra < rn && linep[ra] == '[') {
+            size_t re = rn;
+            while (re > ra && (linep[re - 1] == ' ' || linep[re - 1] == '\t' || linep[re - 1] == '\r')) re--;
+            if (re > ra && linep[re - 1] == ']') {
+                is_title = true;
+                tsrc = linep + ra;
+                tlen = re - ra;
+            }
+        }
+        if (is_title) {
+            if (!has_title && tsrc && tlen) {
+                char tmp[48];
+                pch_title(tmp, sizeof(tmp), tsrc, tlen);
+                if (tmp[0]) {
+                    snprintf(title, sizeof(title), "%s", tmp);
+                    has_title = true;
+                }
+            }
+            continue;
+        }
+        const char *s;
+        size_t len = pch_strip(linep, rn, &s);
         if (!len) continue;
         if (pch_word(s, len, "@stop")) break;
         if (len > 8 && !strncasecmp(s, "@nsobid-", 8)) {
@@ -987,6 +1253,10 @@ bool pchtxt_parse(const char *text, size_t n, IpsPatch *out, char *err, size_t e
             }
             memcpy(out->build_id, id, 32);
             out->have_id = true;
+            if (total == 0) {
+                has_title = false;
+                title[0] = 0;
+            }
             continue;
         }
         if (pch_word(s, len, "@enabled")) { enabled = true; continue; }
@@ -1027,10 +1297,10 @@ bool pchtxt_parse(const char *text, size_t n, IpsPatch *out, char *err, size_t e
             snprintf(err, errn, "line %d: a directive SeedSwap doesn't know", line_no);
             goto bad;
         }
-        if (!enabled) continue;
         size_t k = 0;
         while (k < len && k < 8 && hexval(s[k]) >= 0) k++;
         if (!k || k >= len || (s[k] != ' ' && s[k] != '\t')) {
+            if (!enabled) continue;
             snprintf(err, errn, "line %d: expected an offset and bytes", line_no);
             goto bad;
         }
@@ -1059,27 +1329,69 @@ bool pchtxt_parse(const char *text, size_t n, IpsPatch *out, char *err, size_t e
             if (half >= 0 || bytes == 0) bytes = -1;
         }
         if (bytes < 0) {
+            if (!enabled) continue;
             snprintf(err, errn, "line %d: bad patch bytes", line_no);
             goto bad;
         }
         if (shifted < 0 || (uint64_t)shifted + (uint64_t)bytes > 0x100000000ull) {
+            if (!enabled) continue;
             snprintf(err, errn, "line %d: the offset is out of range", line_no);
             goto bad;
         }
-        if (!ips_push(out, (uint32_t)shifted, (uint32_t)bytes, dst, 0)) {
-            snprintf(err, errn, "not enough memory");
-            goto bad;
+        if (use_sec) {
+            if (cur < 0 || has_title) {
+                if (total < max_secs) {
+                    CheatSection *cs = &secs[total];
+                    memset(cs, 0, sizeof(*cs));
+                    if (has_title) snprintf(cs->name, sizeof(cs->name), "%s", title);
+                    else snprintf(cs->name, sizeof(cs->name), "Cheat %d", total + 1);
+                    cs->on = enabled;
+                    cur = total++;
+                } else if (max_secs > 0) cur = max_secs - 1;
+                has_title = false;
+                title[0] = 0;
+            }
+            if (cur >= 0) secs[cur].records++;
         }
-        used += (size_t)bytes;
+        bool include = keep ? (cur >= 0 && cur < keep_n && keep[cur]) : enabled;
+        if (include) {
+            if (!ips_push(out, (uint32_t)shifted, (uint32_t)bytes, dst, 0)) {
+                snprintf(err, errn, "not enough memory");
+                goto bad;
+            }
+            used += (size_t)bytes;
+        }
     }
     if (!out->have_id) {
         snprintf(err, errn, "it has no @nsobid line");
         goto bad;
     }
+    if (sec_count) *sec_count = total;
     return true;
 bad:
     ips_free(out);
+    if (sec_count) *sec_count = 0;
     return false;
+}
+
+bool pchtxt_parse(const char *text, size_t n, IpsPatch *out, char *err, size_t errn) {
+    return pchtxt_core(text, n, NULL, 0, out, NULL, 0, NULL, err, errn);
+}
+
+bool pchtxt_parse_sel(const char *text, size_t n, const bool *keep, int keep_n, IpsPatch *out, char *err,
+                      size_t errn) {
+    if (!keep) return pchtxt_parse(text, n, out, err, errn);
+    CheatSection tmp[CHEAT_MAX_SECTIONS];
+    int cnt = 0;
+    return pchtxt_core(text, n, keep, keep_n, out, tmp, CHEAT_MAX_SECTIONS, &cnt, err, errn);
+}
+
+int pchtxt_sections(const char *text, size_t n, CheatSection *out, int max, char *err, size_t errn) {
+    IpsPatch tmp;
+    int cnt = 0;
+    if (!pchtxt_core(text, n, NULL, 0, &tmp, out, max, &cnt, err, errn)) return -1;
+    ips_free(&tmp);
+    return cnt;
 }
 
 static bool ips_apply(NsoImage *nso, const IpsPatch *p, unsigned *mask, unsigned *grown, char *err, size_t errn) {
@@ -1255,7 +1567,8 @@ static bool code_apply(const char *exefs_path, const char *game_dir, FileList *m
         char why[160] = "";
         bool good = read_blob(VFS_SD, f->src, PATCH_MAX, &d, &dn);
         if (good && !strcasecmp(ext(base), ".pchtxt")) {
-            good = pchtxt_parse(d, dn, &L->patch, why, sizeof(why));
+            good = f->keep ? pchtxt_parse_sel(d, dn, f->keep, f->keep_n, &L->patch, why, sizeof(why))
+                           : pchtxt_parse(d, dn, &L->patch, why, sizeof(why));
             if (good) memcpy(L->id, L->patch.build_id, 32);
         } else if (good) {
             size_t stem = strlen(base) - strlen(ext(base));
@@ -1588,11 +1901,53 @@ static void gathered_free(Gathered *g) {
 
 static bool gather(uint64_t tid, const ModSet *set, const char *names, Gathered *g, char *err, size_t errn) {
     memset(g, 0, sizeof(*g));
-    char dir[96];
-    if (!title_dir(tid, dir, sizeof(dir))) return true;
+    char dir[96], cdir[96];
+    bool have_dir = title_dir(tid, dir, sizeof(dir));
+    bool have_cdir = cheat_dir(tid, cdir, sizeof(cdir));
+    if (!have_dir && !have_cdir) return true;
     for (int i = 0; set && i < set->count; i++) {
         const ModInfo *m = &set->mods[i];
         if (names ? !in_list(names, m->name) : (!m->on || m->problem[0])) continue;
+        if (m->is_cheat) {
+            if (!have_cdir) {
+                snprintf(err, errn, "%s: cheat folder is missing.", m->name);
+                gathered_free(g);
+                return false;
+            }
+            char p[PATH_LEN];
+            snprintf(p, sizeof(p), "%s/%s", cdir, m->name);
+            ModInfo again = *m;
+            if (!cheat_read(p, m->name, &again, true)) {
+                snprintf(err, errn, "%s: %s", m->name, again.problem);
+                gathered_free(g);
+                return false;
+            }
+            int64_t sz = 0;
+            if (!exists(p, false, &sz) || sz < 0) sz = 0;
+            if (!list_push(&g->patches, m->name, p, (uint64_t)sz, i)) {
+                snprintf(err, errn, "Not enough memory for the cheats.");
+                gathered_free(g);
+                return false;
+            }
+            if (again.is_pchtxt && again.cheat_count > 0) {
+                bool *keep = malloc((size_t)again.cheat_count * sizeof(bool));
+                if (!keep) {
+                    snprintf(err, errn, "Not enough memory for the cheats.");
+                    gathered_free(g);
+                    return false;
+                }
+                for (int k = 0; k < again.cheat_count; k++) keep[k] = again.cheats[k].on;
+                g->patches.v[g->patches.n - 1].keep = keep;
+                g->patches.v[g->patches.n - 1].keep_n = again.cheat_count;
+            }
+            names_add(&g->names, m->name, again.fingerprint);
+            continue;
+        }
+        if (!have_dir) {
+            snprintf(err, errn, "%s: mod folder is missing.", m->name);
+            gathered_free(g);
+            return false;
+        }
         char p[PATH_LEN];
         snprintf(p, sizeof(p), "%s/%s", dir, m->name);
         ModInfo again = *m;
@@ -2154,7 +2509,9 @@ bool mods_kaihen_apply(const char *dir, const char *rec_dir, uint64_t title_id, 
             uint8_t *bytes = NULL;
             IpsPatch p;
             char why[160] = "";
-            bool good = read_blob(VFS_SD, f->src, PATCH_MAX, &d, &dn) && pchtxt_parse(d, dn, &p, why, sizeof(why));
+            bool good = read_blob(VFS_SD, f->src, PATCH_MAX, &d, &dn) &&
+                        (f->keep ? pchtxt_parse_sel(d, dn, f->keep, f->keep_n, &p, why, sizeof(why))
+                                 : pchtxt_parse(d, dn, &p, why, sizeof(why)));
             free(d);
             if (!good) {
                 snprintf(err, errn, "The patch %s can't be used: %s.", base, why[0] ? why : "it could not be read");

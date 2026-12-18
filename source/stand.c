@@ -54,13 +54,6 @@ static bool other_form(const uint8_t *r, uint32_t n, const char *name) {
     return false;
 }
 
-static bool core(const char *name) {
-    static const char *const CORE[] = {"nv", "vi:", "dispdrv", "gsv", "hid", "fsp", "applet", "aud", "ldr", "sm:",
-                                       "lm", "apm", "set", "time", "pl:", "ro:", "pm:", "jit"};
-    for (size_t k = 0; k < sizeof(CORE) / sizeof(*CORE); k++)
-        if (!strncmp(name, CORE[k], strlen(CORE[k]))) return true;
-    return false;
-}
 
 int stand_missing(const uint8_t *game, size_t gn, const uint8_t *run, size_t rn, char *names, size_t namesn) {
     uint32_t gs, rs;
@@ -73,7 +66,7 @@ int stand_missing(const uint8_t *game, size_t gn, const uint8_t *run, size_t rn,
         if (at + 1 + len > gs) break;
         char name[9];
         snprintf(name, sizeof(name), "%.*s", (int)len, (const char *)g + at + 1);
-        if (!(g[at] & 0x80) && !sac_has(r, rs, g + at) && !core(name) && !other_form(r, rs, name)) {
+        if (!(g[at] & 0x80) && !sac_has(r, rs, g + at) && strncmp(name, "jit", 3) && !other_form(r, rs, name)) {
             count++;
             if (names && strlen(names) + len + 3 < namesn)
                 snprintf(names + strlen(names), namesn - strlen(names), "%s%s", names[0] ? ", " : "", name);
@@ -254,7 +247,7 @@ bool stand_apply(const char *dir, const uint8_t *game, size_t gn, const uint8_t 
         app_log("stand-in: %s/exefs/%s tells the game its language is %s (%d service%s answered)", dir, want, lang,
                 missing, missing == 1 ? "" : "s");
     else
-        app_log("stand-in: %s/exefs/%s answers %d service%s the game may not open: %s", dir, want, missing,
+        app_log("stand-in: %s/exefs/%s opens %d service%s the game may not open through kaiHEN: %s", dir, want, missing,
                 missing == 1 ? "" : "s", names);
     return true;
 }

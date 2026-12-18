@@ -243,6 +243,29 @@ static u32 standinAnswer(u8* m, u32 h) {
     return 0;
 }
 
+static Handle realSm = INVALID_HANDLE;
+
+static Handle realService(const char* name) {
+    if (realSm == INVALID_HANDLE) return INVALID_HANDLE;
+    Service sm;
+    serviceCreate(&sm, realSm);
+    sm.own_handle = 0;
+    SmServiceName wanted = {0};
+    for (u32 k = 0; k < 8 && name[k]; k++) wanted.name[k] = name[k];
+    Handle got = INVALID_HANDLE;
+    const Result rc = serviceDispatchIn(&sm, 1, wanted,
+        .out_handle_attrs = {SfOutHandleAttr_HipcMove},
+        .out_handles = &got);
+    return R_SUCCEEDED(rc) ? got : INVALID_HANDLE;
+}
+
+static void handOver(u8* m, int cmif, u32 handle) {
+    zero(m, 0x100);
+    put32(m + 8, 1u << 5), put32(m + 12, handle);
+    if (cmif) put32(m + 4, 0x80000000u | 8), put32(m + 16, 0x4F434653);
+    else put32(m + 4, 0x80000000u | 1);
+}
+
 #ifdef STANDIN_LANGUAGE
 /* Only the answer to a call that handed back a language code is touched: the
  * "SFCO" header is where every cmif reply puts it, the out data starts 16 bytes
@@ -287,7 +310,13 @@ static u32 sendReal(u8* m, u64 size, u32 h, int user_buffer) {
     if (said != 0x1015) return rc;
     for (u32 k = 0; k < 8; k++)
         if (name[k] && (name[k] < 0x20 || name[k] >= 0x7F)) return rc;
-    if (!name[0] || neverStood(name) || otherFormLikely(name)) return rc;
+    if (!name[0]) return rc;
+    const Handle real = realService(name);
+    if (real != INVALID_HANDLE) {
+        handOver(m, q != 0, real);
+        return rc;
+    }
+    if (neverStood(name) || otherFormLikely(name)) return rc;
 
     u32 index = __atomic_load_n(&stood_count, __ATOMIC_RELAXED);
     int claimed = 0;
@@ -301,10 +330,7 @@ static u32 sendReal(u8* m, u64 size, u32 h, int user_buffer) {
     for (u32 k = 0; k < 9; k++) stood[index].name[k] = name[k];
     const u32 mine = stoodHandle();
     stoodSet(mine, 'n', index);
-    zero(m, 0x100);
-    put32(m + 8, 1u << 5), put32(m + 12, mine);
-    if (q) put32(m + 4, 0x80000000u | 8), put32(m + 16, 0x4F434653);
-    else put32(m + 4, 0x80000000u | 1);
+    handOver(m, q != 0, mine);
     return rc;
 }
 
@@ -443,6 +469,12 @@ static int install(void) {
             work.site_payload[2 * k + 1] = branch(work.sites[k], tramp + 16 * k, 0);
         }
         rc = kaihenWriteCode(&ro, work.writes, found, work.site_payload, 8 * found, 0);
+    }
+    Service hen;
+    if (R_SUCCEEDED(rc) && R_SUCCEEDED(kaihenOpenHomebrewSession(&ro, &hen))) {
+        Handle sm = INVALID_HANDLE;
+        if (R_SUCCEEDED(henGetServiceManager(&hen, &sm))) realSm = sm;
+        serviceClose(&hen);
     }
     serviceClose(&ro);
     return R_SUCCEEDED(rc);

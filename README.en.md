@@ -1,4 +1,4 @@
-# SeedFusion v1.0.0
+# SeedFusion v1.0.2
 
 **作者 / Author: Yunwo**
 
@@ -13,7 +13,7 @@ The other small features and the file manager were made along the way once we ha
 
 > SeedFusion 1.0.0 is the successor of SeedSwap-MTP: a rewritten touch-first UI, file manager, Mods page, Home page tools and built-in Chinese/English switching. A few internal paths and logs still say `seedswap` to stay compatible with existing data directories.
 >
-> **The conversion backend is aligned with upstream SeedSwap 1.10.1** (package parsing, NUP/NSP/XCI conversion and the library format share the same code base as SeedSwap 1.10.1).
+> **The conversion backend is aligned with upstream SeedSwap 1.11.0** (package parsing, NUP/NSP/XCI conversion and the library format share the same code base as SeedSwap 1.11.0).
 
 ---
 
@@ -39,6 +39,7 @@ The other small features and the file manager were made along the way once we ha
 | **USB scan / convert / run from drive** | Superfloppy, MBR and GPT layouts. With an nx2-enabled kaiHEN, a game can stay on the drive while only its code is copied into a host slot |
 | **Fragmented exFAT speed-up** | Patches kaiHEN `usbms` so fragmented exFAT drives no longer fall back to slow cluster-by-cluster reads — USB game reads go from ~3 MiB/s to ~59 MiB/s |
 | **Mods** | The **Mods** page lists, installs and removes RomFS/LayeredFS mods; the built-in applet guard keeps controller changes, the software keyboard and pop-ups from freezing |
+| **Cheats** | Switch the **Mods** page to **Cheats** for `.pchtxt` (multi-section, toggle each) and `.ips/.ips32` under `SD:/switch/seedswap/cheats/<Title ID>/`; press A to toggle, X to write into the game, restart to apply |
 | **Saves** | The **Saves** page backs up and restores each game's save, with an automatic extra backup before overwriting |
 | **Home page tools** | Manage Home menu entries, hide/restore update prompts, repair broken entries |
 | **File manager** | Touch-driven copy, move, paste, create folder and delete across SD card and USB drives |
@@ -98,7 +99,7 @@ The first two provide nx2's RomFS redirection (running games straight from the d
 
 ## 3. Installation
 
-1. Download `SeedFusion-v1.0.1.zip` (software + English disclaimer DISCLAIMER.md + licenses + README in Chinese/English bundle) from [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest).
+1. Download `SeedFusion-v1.0.2.zip` (software + English disclaimer DISCLAIMER.md + licenses + README in Chinese/English bundle) from [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest).
 2. Unzip it and copy `SeedFusion.nro` to `SD:/switch/SeedFusion.nro` (any subfolder under `switch/` is fine).
 3. Home menu → Album / hbmenu → run **SeedFusion**.
 4. For running from a USB drive / fixing slow USB reads: extract `kaiHEN-20261208.1-hen-main-exfat-fix.zip` from the release to the SD card root (it contains `kaihen/bin/hen/main`; back up the original first), then fully power off and reboot.
@@ -107,8 +108,8 @@ The first two provide nx2's RomFS redirection (running games straight from the d
 
 | Asset | Purpose |
 |---|---|
-| `SeedFusion-v1.0.1.zip` | **Software + English disclaimer DISCLAIMER.md + licenses + README in Chinese/English bundle**: unzip and put `SeedFusion.nro` into `SD:/switch/` |
-| `SeedFusion-PC-Converter-v1.1.zip` | **PC-side converter** (Windows, `.pyw` + instructions): converts `.nup` to `games/<id>/` on your PC; supports the SeedFusion library format only; copy to `SD:/switch/seedswap/games/` or `<drive>/games/` |
+| `SeedFusion-v1.0.2.zip` | **Software + English disclaimer DISCLAIMER.md + licenses + README in Chinese/English bundle**: unzip and put `SeedFusion.nro` into `SD:/switch/` |
+| `SeedFusion-PC-Converter-v1.2.zip` | **PC-side converter** (Windows, `.pyw` + instructions): converts `.nup` to `games/<id>/` on your PC; supports the SeedFusion library format only; copy to `SD:/switch/seedswap/games/` or `<drive>/games/` |
 | `kaiHEN-20261208.1-hen-main-exfat-fix.zip` | **The only modified kaiHEN file** (contains `kaihen/bin/hen/main`) that fixes slow USB game reads; extract to the SD card root to overwrite, then fully power off and boot. The full kaiHEN bundle is no longer shipped |
 
 > The data directory stays `SD:/switch/seedswap/`; existing `games/`, `saves/` and `backups/` are reused as-is.
@@ -223,7 +224,7 @@ After changing Chinese UI strings, regenerate the font atlas (needs Python + Pil
 python assets/make_fonts.py
 ```
 
-`VERSION` in the Makefile is written into both the UI title and the NACP; run `rm -rf build` after changing it.
+`VERSION` in the Makefile is the SeedSwap version the conversion backend is aligned with (written as the source marker in `game.ini`); the NACP version is on the `nacptool` line. Run `rm -rf build` after changing either.
 
 ---
 
@@ -233,7 +234,7 @@ SeedFusion is built in the GPL-2.0 ecosystem; the full source is in this reposit
 
 | Library / project | License | What SeedFusion uses |
 |---|---|---|
-| **SeedSwap** (Hinoaaaaaf212/SeedSwap, originally from the community, **conversion backend aligned with SeedSwap 1.10.1**) | GPL-2.0 | Conversion backend and library format: NSP/XCI/NUP parsing and unpacking, `nup_romfs()` and related conversion paths, `exefs.nsp` + `romfs.bin` + `control.nacp` layout, and some original file headers. SeedFusion rewrites the UI (`ui.c`, `gfx.c`, `home.c`, ...) and extends USB, mods and saves |
+| **SeedSwap** (Hinoaaaaaf212/SeedSwap, originally from the community, **conversion backend aligned with SeedSwap 1.11.0**) | GPL-2.0 | Conversion backend and library format: NSP/XCI/NUP parsing and unpacking, `nup_romfs()` and related conversion paths, `exefs.nsp` + `romfs.bin` + `control.nacp` layout, and some original file headers. SeedFusion rewrites the UI (`ui.c`, `gfx.c`, `home.c`, ...) and extends USB, mods and saves |
 | **libhaze** (neofaucheur) | GPL-2.0 | MTP responder: `haze::PtpResponder`, `haze::AsyncUsbServer`, `haze::FileSystemProxyImpl`, file callbacks (create/write/read/close session) for the PC drop drive |
 | **libnx** (devkitPro) | ISC/Zlib | Console service wrappers: `fs`, the `usb:hs` domain (OpenClientSession / QueryAvailableInterface / AcquireInterface / BindBuffer), `hid` touch, `pad` / `applet`, threads and mutexes |
 | **libounce** | provided with kaiHEN | Switch 2 runtime, graphics/input init and NRO loader specs |
@@ -248,7 +249,7 @@ SeedFusion is built in the GPL-2.0 ecosystem; the full source is in this reposit
 | **devkitPro / devkitA64 / portlibs** | their licenses | Toolchain and `switch2` runtime libraries |
 
 ### Upstreams
-- Conversion backend upstream: <https://github.com/Hinoaaaaaf212/SeedSwap> (GPL-2.0). Conversion logic tracks it, **aligned with SeedSwap 1.10.1**; if a conversion problem also happens there, it likely comes from upstream. This repository focuses on the UI, touch, USB I/O, mods/saves and the Chinese/English switch.
+- Conversion backend upstream: <https://github.com/Hinoaaaaaf212/SeedSwap> (GPL-2.0). Conversion logic tracks it, **aligned with SeedSwap 1.11.0**; if a conversion problem also happens there, it likely comes from upstream. This repository focuses on the UI, touch, USB I/O, mods/saves and the Chinese/English switch.
 - kaiHEN 20261208.1 base: <https://github.com/SeanHeuc/kaihen/releases/tag/20261208.1> (base repo; its upstream is <https://github.com/ouncebrew/kaihen>, GPL-2.0)
 - nx2-flow / nx2-flow fork: <https://github.com/Olmectron/nx2-flow> (fork zip <https://github.com/Olmectron/nx2-flow/releases/download/v0.8.2/kaihen-nx2-fork-20261208.1.zip>)
 - libhaze: <https://github.com/neofaucheur/libhaze>

@@ -132,7 +132,7 @@ static int romfs_nros_mount(VfsFile *rf, const uint8_t header[0x50]) {
         if (nl < 4 || strncasecmp(name + nl - 4, ".nro", 4) || size < 0x80) continue;
         nros++;
         uint64_t base = h[9] + off;
-        uint8_t hdr[0x80], mod0[8], dyn[0x400];
+        uint8_t hdr[0x80], mod0[8], dyn[0x1000];
         int32_t rel;
         uint32_t m0;
         if (!read_at(rf, (int64_t)base, hdr, sizeof(hdr)) || memcmp(hdr + 0x10, "NRO0", 4)) continue;
@@ -140,17 +140,31 @@ static int romfs_nros_mount(VfsFile *rf, const uint8_t header[0x50]) {
         if (m0 + 8 > size || !read_at(rf, (int64_t)(base + m0), mod0, 8)) continue;
         memcpy(&rel, mod0 + 4, 4);
         int64_t d = (int64_t)m0 + rel;
-        if (d < 0 || (uint64_t)d + sizeof(dyn) > size || !read_at(rf, (int64_t)base + d, dyn, sizeof(dyn))) continue;
-        uint64_t str_at = 0, str_size = 0;
-        for (size_t i = 0; i + 16 <= sizeof(dyn); i += 16) {
-            uint64_t tag, val;
-            memcpy(&tag, dyn + i, 8);
-            memcpy(&val, dyn + i + 8, 8);
-            if (!tag) break;
-            if (tag == 5 && !str_at) str_at = val;
-            if (tag == 10 && !str_size) str_size = val;
+        uint64_t seg_end = 0;
+        for (int s = 0; s < 3; s++) {
+            uint32_t seg_off, seg_size;
+            memcpy(&seg_off, hdr + 0x20 + 8 * s, 4);
+            memcpy(&seg_size, hdr + 0x24 + 8 * s, 4);
+            if (d >= 0 && (uint64_t)d >= seg_off && (uint64_t)d < (uint64_t)seg_off + seg_size)
+                seg_end = (uint64_t)seg_off + seg_size;
         }
-        if (!str_at || !str_size || str_size > (4u << 20) || str_at + str_size > size) continue;
+        if (seg_end > size) seg_end = size;
+        if (d < 0 || (uint64_t)d + 16 > seg_end) continue;
+        uint64_t str_at = 0, str_size = 0;
+        bool ended = false, unread = false;
+        for (uint64_t at = (uint64_t)d; !ended && at + 16 <= seg_end; at += sizeof(dyn)) {
+            size_t dn = seg_end - at < sizeof(dyn) ? (size_t)(seg_end - at) & ~(size_t)15 : sizeof(dyn);
+            if (!read_at(rf, (int64_t)(base + at), dyn, dn)) { unread = true; break; }
+            for (size_t i = 0; i + 16 <= dn; i += 16) {
+                uint64_t tag, val;
+                memcpy(&tag, dyn + i, 8);
+                memcpy(&val, dyn + i + 8, 8);
+                if (!tag) { ended = true; break; }
+                if (tag == 5 && !str_at) str_at = val;
+                if (tag == 10 && !str_size) str_size = val;
+            }
+        }
+        if (unread || !ended || !str_at || !str_size || str_size > (4u << 20) || str_at + str_size > size) continue;
         uint8_t *t = realloc(strtab, (size_t)str_size);
         if (!t) { verdict = -1; break; }
         strtab = t;

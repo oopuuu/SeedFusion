@@ -8,7 +8,7 @@
 
 char SS_ROOT[SS_PATH_MAX] = SS_ROOT_OLD, SS_CONFIG[SS_PATH_MAX] = SS_ROOT_OLD;
 char NSP_DIR[SS_PATH_MAX] = SS_ROOT_OLD "/nsp", HOME_DIR[SS_PATH_MAX] = SS_ROOT_OLD "/home",
-     HOSTS_DIR[SS_PATH_MAX] = SS_ROOT_OLD "/hosts", MODS_DIR[SS_PATH_MAX] = SS_ROOT_OLD "/mods",
+     HOSTS_DIR[SS_PATH_MAX] = SS_ROOT_OLD "/hosts", MODS_DIR[SS_PATH_MAX] = SS_ROOT_OLD "/mods", CHEATS_DIR[SS_PATH_MAX] = SS_ROOT_OLD "/cheats",
      NUPKG_DIR[SS_PATH_MAX] = SS_ROOT_OLD "/home-build", KLFS_HOSTS_INI[SS_PATH_MAX] = SS_ROOT_OLD "/kaihen-hosts.ini",
      COMPAT_PATCHER[SS_PATH_MAX] = SS_ROOT_OLD "/system/cmptldr.nso",
      COMPAT_PATCHER_TRY[SS_PATH_MAX] = SS_ROOT_OLD "/system/cmptldr.try",
@@ -25,6 +25,7 @@ void ss_paths_set(const char *root, const char *config) {
     snprintf(HOME_DIR, sizeof(HOME_DIR), "%s/home", root);
     snprintf(HOSTS_DIR, sizeof(HOSTS_DIR), "%s/hosts", root);
     snprintf(MODS_DIR, sizeof(MODS_DIR), "%s/mods", root);
+    snprintf(CHEATS_DIR, sizeof(CHEATS_DIR), "%s/cheats", root);
     snprintf(NUPKG_DIR, sizeof(NUPKG_DIR), "%s/home-build", root);
     snprintf(KLFS_HOSTS_INI, sizeof(KLFS_HOSTS_INI), "%s/kaihen-hosts.ini", root);
     snprintf(COMPAT_PATCHER, sizeof(COMPAT_PATCHER), "%s/system/cmptldr.nso", root);
