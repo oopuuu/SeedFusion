@@ -29,6 +29,8 @@ static Canvas g_canvas;
 static PadState g_pad;
 static FsFileSystem g_sd, g_save;
 static bool g_save_open, g_acc_ok;
+static bool g_awake_hold;
+static uint64_t g_awake_beat_at;
 static char g_err[160];
 static uint64_t g_down, g_held, g_repeat_at;
 /* Touch gesture state, sampled once per frame like Sphaira's TouchInfo. A
@@ -55,12 +57,19 @@ bool plat_init(void) {
     if (R_FAILED(rc)) { set_err("open SD card", rc); return false; }
     g_acc_ok = R_SUCCEEDED(accountInitialize(AccountServiceType_Application));
     timeInitialize();
+    /* Keep the screen awake for the whole session: MTP transfers, package
+     * conversion and USB copies can go on for a long time with no HID input,
+     * and the system would otherwise dim/sleep and interrupt them. */
+    g_awake_hold = true;
+    plat_keep_awake(true);
     return true;
 }
 
 static void net_down(void);
 
 void plat_exit(void) {
+    g_awake_hold = false;
+    plat_keep_awake(false);
     net_down();
     save_unmount();
     fsFsClose(&g_sd);
@@ -97,6 +106,10 @@ bool plat_loop(void) {
     g_down = map_buttons(padGetButtonsDown(&g_pad));
     g_held = map_buttons(padGetButtons(&g_pad));
     uint64_t now = plat_ms();
+    if (g_awake_hold && now - g_awake_beat_at >= 1000) {
+        g_awake_beat_at = now;
+        plat_awake_beat();
+    }
     {
         HidTouchScreenState touch = {0};
         const bool on = hidGetTouchScreenStates(&touch, 1) && touch.count > 0;
@@ -204,6 +217,7 @@ void plat_sem_free(PlatSem *s) { free(s); }
  * AutoSleepDisabled alone is not enough in applet mode, so the dimming timers are
  * switched off as well and the idle detector is told a user is active. */
 void plat_keep_awake(bool on) {
+    if (g_awake_hold) on = true;
     appletSetAutoSleepDisabled(on);
     appletSetAutoSleepTimeAndDimmingTimeEnabled(!on);
     if (on) appletReportUserIsActive();
