@@ -1,4 +1,4 @@
-# SeedFusion
+# SeedFusion v1.0.0
 
 **English: [README.en.md](README.en.md)**
 
@@ -10,7 +10,7 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 但是感觉SD卡容量还是不够用，于是USB挂载功能诞生了，它解决最大痛点就是大部分大游戏只要你外接硬盘/U盘不是太烂，就可以进行游玩。
 其他小功能/文件管理器也是有了外接硬盘顺手做的，方便操作。
 
-> SeedFusion 1.0.0 是原 SeedSwap 的延续（全新重写的界面与触摸交互、文件管理器、模组页、主页管理、
+> SeedFusion 1.0.0 是原 SeedSwap-MTP 的延续（全新重写的界面与触摸交互、文件管理器、模组页、主页管理、
 > 内置中英文切换等）。软件内部部分文件名、日志、配置路径仍沿用 `seedswap` 字样，用于兼容旧数据目录。
 >
 > **转换后端已对齐上游 SeedSwap 1.10.1 版本**（包解析、NUP/NSP/XCI 转换流程与库格式均与 SeedSwap 1.10.1 同源）。
@@ -103,7 +103,7 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 
 ## 三、安装
 
-1. 到 [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest) 下载 `SeedFusion-v1.0.1.zip`（软件 + 免责协议 + README 整合包）。
+1. 到 [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest) 下载 `SeedFusion-v1.0.1.zip`（软件 + 英文免责声明 DISCLAIMER.md + 许可证 + 中英文 README 整合包）。
 2. 解压后把其中的 `SeedFusion.nro` 放到 `SD:/switch/SeedFusion.nro`（`switch/` 下任意子目录均可，hbmenu 能扫描到）。
 3. 主页 → hbmenu → 运行 **SeedFusion**。
 4. 需要 U 盘直跑 / 修复 U 盘读速时：把 Release 里的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip` 解压到 SD 卡根目录（内含 `kaihen/bin/hen/main`，先备份原文件），再完全关机重启。
@@ -112,7 +112,7 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 
 | 附件 | 用途 |
 |---|---|
-| `SeedFusion-v1.0.1.zip` | **软件 + 免责协议 + README 整合包**：解压后把 `SeedFusion.nro` 放进 `SD:/switch/` |
+| `SeedFusion-v1.0.1.zip` | **软件 + 英文免责声明 DISCLAIMER.md + 许可证 + 中英文 README 整合包**：解压后把 `SeedFusion.nro` 放进 `SD:/switch/` |
 | `SeedFusion-PC-Converter-v1.1.zip` | **PC 端转换器**（Windows，`.pyw` + 使用说明）：在电脑上把 `.nup` 转成 `games/<id>/`，只支持 SeedFusion 库格式，拷到 `SD:/switch/seedswap/games/` 或 U 盘根目录 `games/` |
 | `kaiHEN-20261208.1-hen-main-exfat-fix.zip` | **唯一修改过的 kaiHEN 文件**（压缩包内为 `kaihen/bin/hen/main`），修复 U 盘游戏读取慢；解压到 SD 卡根目录覆盖后完全关机重启。不再提供整包 kaiHEN |
 
