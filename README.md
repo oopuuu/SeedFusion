@@ -103,8 +103,8 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 
 ## 三、安装
 
-1. 到 [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest) 下载 `seedfusion1.nro`。
-2. 放到 `SD:/switch/seedfusion1.nro`（`switch/` 下任意子目录均可，hbmenu 能扫描到）。
+1. 到 [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest) 下载 `SeedFusion.nro`。
+2. 放到 `SD:/switch/SeedFusion.nro`（`switch/` 下任意子目录均可，hbmenu 能扫描到）。
 3. 主页 → hbmenu → 运行 **SeedFusion**。
 4. 需要 U 盘直跑 / 修复 U 盘读速时：把 Release 里的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip` 解压到 SD 卡根目录（内含 `kaihen/bin/hen/main`，先备份原文件），再完全关机重启。
 
@@ -112,8 +112,8 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 
 | 附件 | 用途 |
 |---|---|
-| `SeedFusion-v1.0.0.zip` | **软件 + 免责协议 + README 整合包**：解压后把 `seedfusion1.nro` 放进 `SD:/switch/` |
-| `seedfusion1.nro` | 单独的主程序（与上面 zip 里的相同） |
+| `SeedFusion-v1.0.0.zip` | **软件 + 免责协议 + README 整合包**：解压后把 `SeedFusion.nro` 放进 `SD:/switch/` |
+| `SeedFusion.nro` | 单独的主程序（与上面 zip 里的相同） |
 | `SeedFusion-PC-Converter-v1.1.zip` | **PC 端转换器**（Windows，`.pyw` + 使用说明）：在电脑上把 `.nup` 转成 `games/<id>/`，只支持 SeedFusion 库格式，拷到 `SD:/switch/seedswap/games/` 或 U 盘根目录 `games/` |
 | `kaiHEN-20261208.1-hen-main-exfat-fix.zip` | **唯一修改过的 kaiHEN 文件**（压缩包内为 `kaihen/bin/hen/main`），修复 U 盘游戏读取慢；解压到 SD 卡根目录覆盖后完全关机重启。不再提供整包 kaiHEN |
 
@@ -220,7 +220,7 @@ SD:/kaihen/layeredfs/usb-status.txt  # 从 U 盘运行时的状态与排障信�
 
 ```bash
 export DEVKITPRO=/opt/devkitpro
-make -j8            # 产物 seedfusion1.nro
+make -j8            # 产物 SeedFusion.nro
 ```
 
 修改了中文界面文案需重新生成字库（需要 Python + Pillow + 字体文件）：
