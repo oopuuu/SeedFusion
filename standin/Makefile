@@ -1,23 +1,21 @@
 # SPDX-License-Identifier: GPL-2.0-only
+# The stand-in module (build/subsdk). Source: Olmectron/kaihen fork, branch
+# nx2-usb-romfs-autoloader-20261208.1, standin/ (GPL-2.0-only), with SeedFusion's
+# STANDIN_LANGUAGE slot added in source/standin.c. The data segment is stored
+# uncompressed (nso_plain.py) so the installing tool can write into its slots.
 ifeq ($(strip $(DEVKITPRO)),)
 $(error "Please set DEVKITPRO in your environment")
 endif
 
 BUILD := build
-# The language variant is the same module with the "tell the game this language"
-# slot compiled in; SeedSwap ships it beside the plain one and only writes it
-# into a game whose language was picked in the library.
 BUILD_L := build-lang
-PYTHON ?= python3
+PYTHON ?= python
 PREFIX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
 include $(DEVKITPRO)/libounce/switch2_cpu.mk
 ARCH := $(SWITCH2_CPU) -mtp=soft -fPIC
-# kaihen.h is the API this module talks to; the copy build.sh unpacks from
-# libkaihen-20261201.1 is the one the module was written against. A devkitPro
-# with libkaihen installed has an older one in portlibs (no KaihenCodeWrite),
-# so point KAIHEN_INC at a kaihen source tree's libkaihen/include when building
-# outside that container: make KAIHEN_INC=/path/to/kaihen/libkaihen/include
-KAIHEN_INC ?= $(DEVKITPRO)/portlibs/switch2/include
+# kaihen.h is the API this module talks to (KaihenCodeWrite etc.). The fork's
+# headers are vendored in include/; override KAIHEN_INC to build against another.
+KAIHEN_INC ?= include
 CFLAGS := $(ARCH) -std=gnu11 -O2 -Wall -Wextra -Werror -fvisibility=hidden \
     -ffunction-sections -fno-stack-protector -ffreestanding \
     -D__SWITCH__ -D__SWITCH2__ -I$(KAIHEN_INC) -I$(DEVKITPRO)/libounce/include

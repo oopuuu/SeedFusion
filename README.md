@@ -1,4 +1,4 @@
-# SeedFusion v1.0.2
+# SeedFusion v1.0.3
 
 **English: [README.en.md](README.en.md)**
 
@@ -48,7 +48,6 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 | **主页管理** | 「主页」页管理 Switch 主页的游戏条目与更新提示、修复主页条目、启动自制程序 |
 | **文件管理器** | 触摸操作，支持 SD 卡与 U 盘文件的复制、移动、粘贴、新建目录、删除、可操作外接硬盘 |
 | **按游戏选择语言** | 游戏库中按 `ZL` 打开语言列表，给游戏指定它“以为自己在跑的语言”，救回缺失中文显示的港版/亚版游戏 |
-| **区域语言解锁** | 给区域被编译进代码的游戏安装区域补丁（IPS32，写入 `SD:/kaihen/exefs_patches`，不改动游戏文件；目前内置《零 红蝶》） |
 | **全新触摸界面** | 卡片式布局、手势滚动/拖拽、右下角与底部操作按钮、弹窗与主页滚动条均支持触摸 |
 | **中英文切换** | 界面右上角 `中 / EN` 按钮，切换全部界面文字（含弹窗、提示、日志页），纯本地离线，选择保存到 `config.ini` |
 | **运行期间防息屏** | 软件打开后全程禁止系统自动息屏与变暗（退出时恢复），MTP 传输、包转换、U 盘拷贝耗时再长也不会因息屏中断 |
@@ -104,7 +103,7 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 
 ## 三、安装
 
-1. 到 [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest) 下载 `SeedFusion-v1.0.2.zip`（软件 + 英文免责声明 DISCLAIMER.md + 许可证 + 中英文 README 整合包）。
+1. 到 [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest) 下载 `SeedFusion-v1.0.3.zip`（软件 + 英文免责声明 DISCLAIMER.md + 许可证 + 中英文 README 整合包）。
 2. 解压后把其中的 `SeedFusion.nro` 放到 `SD:/switch/SeedFusion.nro`（`switch/` 下任意子目录均可，hbmenu 能扫描到）。
 3. 主页 → hbmenu → 运行 **SeedFusion**。
 4. 需要 U 盘直跑 / 修复 U 盘读速时：把 Release 里的 `kaiHEN-20261208.1-hen-main-exfat-fix.zip` 解压到 SD 卡根目录（内含 `kaihen/bin/hen/main`，先备份原文件），再完全关机重启。
@@ -113,8 +112,8 @@ Switch 2 上的一个自制工具（NRO）：**电脑投包 / 卡上包 → 自�
 
 | 附件 | 用途 |
 |---|---|
-| `SeedFusion-v1.0.2.zip` | **软件 + 英文免责声明 DISCLAIMER.md + 许可证 + 中英文 README 整合包**：解压后把 `SeedFusion.nro` 放进 `SD:/switch/` |
-| `SeedFusion-PC-Converter-v1.2.zip` | **PC 端转换器**（Windows，`.pyw` + 使用说明）：在电脑上把 `.nup` 转成 `games/<id>/`，只支持 SeedFusion 库格式，拷到 `SD:/switch/seedswap/games/` 或 U 盘根目录 `games/` |
+| `SeedFusion-v1.0.3.zip` | **软件 + 英文免责声明 DISCLAIMER.md + 许可证 + 中英文 README 整合包**：解压后把 `SeedFusion.nro` 放进 `SD:/switch/` |
+| `SeedFusion-PC-Converter-v1.4.zip` | **PC 端转换器 · 独立版**（Windows，自带 Python 运行时，解压后双击 `启动转换器.bat`）：在电脑上把 `.nup` 转成 `games/<id>/`，只生成 SeedFusion 标准游戏目录（不生成 `exefs/` 等 nx2-flow 目录），拷到 `SD:/switch/seedswap/games/` 或 U 盘根目录 `games/` |
 | `kaiHEN-20261208.1-hen-main-exfat-fix.zip` | **唯一修改过的 kaiHEN 文件**（压缩包内为 `kaihen/bin/hen/main`），修复 U 盘游戏读取慢；解压到 SD 卡根目录覆盖后完全关机重启。不再提供整包 kaiHEN |
 
 > 数据目录沿用 `SD:/switch/seedswap/`，旧版本的数据（`games/`、`saves/`、`backups/`）可直接沿用，无需清空。
@@ -185,7 +184,6 @@ SD:/switch/seedswap/
 
 U盘:/games/<title id>/       # 与卡上同结构
 SD:/kaihen/contents/<宿主>/  # 从 U 盘运行时临时写入 exefs.nsp、nx2.ini、usbplay.txt
-SD:/kaihen/exefs_patches/    # 区域补丁 IPS32（由 SeedFusion 写入）
 SD:/kaihen/layeredfs/usb-status.txt  # 从 U 盘运行时的状态与排障信息
 ```
 
@@ -229,7 +227,7 @@ make -j8            # 产物 SeedFusion.nro
 python assets/make_fonts.py
 ```
 
-`Makefile` 中的 `VERSION` 是转换后端对齐的 SeedSwap 版本（写入 `game.ini` 的来源标记），NACP 版本号在 `nacptool` 那一行；修改后请 `rm -rf build` 全量重编。
+`Makefile` 中 `APP_VERSION` 是 SeedFusion 自身版本（显示在界面左上角并写入 NACP），`VERSION` 是转换后端对齐的 SeedSwap 版本（写入 `game.ini` 的来源标记）；修改后请 `rm -rf build` 全量重编。
 
 ---
 

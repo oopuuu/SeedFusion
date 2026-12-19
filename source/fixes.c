@@ -1770,11 +1770,11 @@ int fixes_apply(uint64_t program_id, const uint64_t *other_saves, int nother, bo
 #define LANG_CONSOLE "_ZN2nn8settings15GetLanguageCodeEPNS0_12LanguageCodeE"
 
 static const char *const LANG_CODE[LANG_COUNT] = {
-    "en-US", "en-GB", "ja", "fr", "de", "es-419", "es", "它", "nl", "fr-CA", "pt", "ru", "ko", "zh-Hant", "zh-Hans",
+    "en-US", "en-GB", "ja", "fr", "de", "es-419", "es", "it", "nl", "fr-CA", "pt", "ru", "ko", "zh-Hant", "zh-Hans",
     "pt-BR", "pl", "th",
 };
 static const struct { const char *code; int lang; } LANG_CONSOLE_CODES[] = {
-    {"ja", 2}, {"en-US", 0}, {"fr", 3}, {"de", 4}, {"它", 7}, {"es", 6}, {"zh-CN", 14}, {"ko", 12}, {"nl", 8},
+    {"ja", 2}, {"en-US", 0}, {"fr", 3}, {"de", 4}, {"it", 7}, {"es", 6}, {"zh-CN", 14}, {"ko", 12}, {"nl", 8},
     {"pt", 10}, {"ru", 11}, {"zh-TW", 13}, {"en-GB", 1}, {"fr-CA", 9}, {"es-419", 5}, {"zh-Hans", 14},
     {"zh-Hant", 13}, {"pt-BR", 15}, {"pl", 16}, {"th", 17},
 };

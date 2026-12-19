@@ -179,7 +179,7 @@ static void snapshot_hen_usb_status(void) {
 static void runlog_thread(void *arg) {
     (void)arg;
     char line[300];
-    snprintf(line, sizeof(line), "== SeedFusion %s ==\n", SEEDSWAP_VERSION);
+    snprintf(line, sizeof(line), "== SeedFusion %s ==\n", APP_VERSION);
     runlog(line);
 
     int last = -1;
@@ -359,7 +359,7 @@ static void refresh_pack(void) {
 static void draw_frame(void) {
     gfx_clear_gradient(C_BG_TOP, C_BG);
 
-    gfx_text(FONT_TITLE, 48, 34, C_TEXT, "SeedFusion " SEEDSWAP_VERSION);
+    gfx_text(FONT_TITLE, 48, 34, C_TEXT, "SeedFusion " APP_VERSION);
     gfx_text(FONT_SMALL, 48, 34 + gfx_line_height(FONT_TITLE) + 4, C_DIM,
              "边拷边转 · 源包不占卡的空间");
 
@@ -1790,7 +1790,7 @@ done:
 int main(void) {
     if (!plat_init()) return 1;
     ss_paths_init();
-    app_log("SeedFusion %s started, keys=%s", SEEDSWAP_VERSION, "(detecting)");
+    app_log("SeedFusion %s started, keys=%s", APP_VERSION, "(detecting)");
     find_keys();
     app_log("SeedFusion: keys at %s", KEYS[0] ? KEYS : "<missing>");
 

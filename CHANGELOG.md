@@ -1,6 +1,17 @@
 # 更新日志 / Changelog
 
+## v1.0.3 (2026-12-19) — 取消「区域语言解锁」+ 跟进 nx2-flow 0.9.0 的 stand-in
+
+- **内嵌 stand-in 模块升级到 nx2-flow 0.9.0 同源版本**：改用 Olmectron/kaihen `nx2-usb-romfs-autoloader-20261208.1` 分支的 standin 源码（数据段含 `SAC1` 服务列表、`SAV1` 存档落卡、`AOC1` DLC 读卡、`ROM1` prepared 映射四个槽位），编译产物与 nx2-flow 0.9.0 发布包里的 `standin.nso` 一致（56,229 字节）；SeedFusion 自己的 `NX2STANDIN-LNG1`「游戏语言」补丁已在源码中重新并入（`standin-lang.nso` 57,317 字节），构建不再依赖 docker，`standin/include` 内置了 fork 的 kaihen 头文件。
+- **32 位游戏不再被写入 64 位 stand-in**：stand-in 模块是 AArch64 NSO，32 位游戏进程无法加载；此前在库里给 32 位游戏选了语言仍会被写进 `exefs/subsdkN`。现在按 `main.npdm` 的 META 标志（bit0=64 位）判断，32 位游戏一律跳过（语言也不会被篡改）；32 位游戏经 LayeredFS 以宿主 `main.npdm` 启动、存档由 SeedFusion 原有的备份/还原机制处理。
+
+- **移除库页 `ZL` 语言弹窗里的「解除区域语言（写入补丁）」一行**：该功能是按游戏逐个逆向代码打补丁，内置规则只有《零 红蝶》一条，无法通用，选其它游戏只会提示“没有内置的区域补丁”；弹窗恢复为 16 项语言（4×4 网格）。
+- **PC 转换器 v1.4（独立版）**：取消 NX2-FLOW 相关功能——不再提供「解压 exefs.nsp 以适配 nx2-flow」选项，只输出标准游戏目录（`exefs.nsp` + `romfs.bin` + `game.ini` + 可选 `control.nacp`/`icon.jpg`），不生成 `exefs/` 等多余文件夹（上一版 v1.3 生成的多余文件夹会让 SeedFusion 按 R3 回传时校验报错并导致游戏文件丢失）；转换器自带 Python 3.15.2 运行时（内置在软件根目录 `python/` 下，含 tkinter、compression.zstd、Pillow），解压后双击 `启动转换器.bat` 即可运行，电脑上无需安装 Python。
+- 1.0.0–1.0.2 已写入过区域补丁的游戏不受影响：旧备份的检测与“任天堂兼容补丁 / 区域补丁互斥”保护仍在。要还原原版，把游戏目录下的 `exefs.nsp.bak`、`game.ini.bak` 改回 `exefs.nsp`、`game.ini` 并删掉多余的 `exefs.nsp` 即可（或继续用 1.0.2 关闭）。
+
 ## v1.0.2 (2026-12-18) — 转换后端对齐 SeedSwap 1.11.0
+
+- 修正界面左上角版本号：应用版本与 SeedSwap 转换后端版本拆开，界面与 NACP 显示 `APP_VERSION`（v1.0.2），`VERSION` 仅用于 `game.ini` 的 SeedSwap 后端来源标记（1.11.0）。
 
 ### 转换后端（同步 SeedSwap v1.11.0）
 - **NUP 转换兼容**：支持多个目录共享同一个文件项、允许包里存在未使用目录，并补齐目录 count 修复与目录树校验（PR62），可转换含共享文件项/空目录的 `.nup`（如《塞尔达传说：旷野之息》NS2 版）。

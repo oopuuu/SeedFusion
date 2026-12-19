@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
+// (nx2 fork) The stand-in module's entries. A patched system call in the
+// game's SDK branches to its trampoline (standin.c writes them), which saves
+// x29 and x30 and calls the entry for that call. The entry keeps every
+// register a system call keeps, hands x0-x7 to standinSvc and returns its
+// x0-x7, as the kernel would.
+
 .section ".text.standin", "ax"
 
 .macro ENTRY name, number
@@ -20,6 +26,9 @@
     ENTRY standinEntry21, 0x21
     ENTRY standinEntry22, 0x22
 
+// The entry made the frame, kept x16 and x17 in it (an SDK's inline system
+// call may keep values in them across the call) and put the call's number in
+// x16.
 .type standinCommon, %function
 standinCommon:
     stp x0, x1, [sp, #0x00]
@@ -82,6 +91,7 @@ standinCommon:
     add sp, sp, #0x2c0
     ret
 
+// The trampolines, written at start: four instructions each, brk until then.
 .section ".text.standin_tramp", "ax"
 .balign 16
 .global standinTrampolines

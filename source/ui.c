@@ -17,7 +17,6 @@
 #include "nsp.h"
 #include "nup.h"
 #include "nupkg.h"
-#include "region.h"
 #include "titleinfo.h"
 #include "users.h"
 #include "util.h"
@@ -150,7 +149,7 @@ static struct {
     int usb_tgt_sel;
     /* The language dialog: which title it is for, and what the list is showing. */
     int lang_sel, lang_top;
-    bool lang_usb, lang_region_on;
+    bool lang_usb;
     int cheat_dlg_game, cheat_dlg_mod, cheat_dlg_sel, cheat_dlg_top;
     bool cheat_dlg_on[CHEAT_MAX_SECTIONS];
     char lang_id[24];
@@ -649,11 +648,6 @@ static bool home_broken(const HomeInstall *h);
 static const char *const LIB_LANGS[] = {"", "zh-Hans", "zh-Hant", "zh-CN", "zh-TW", "en-US",
                                         "ja", "ko", "fr", "de", "es", "it", "ru", "pt", "nl", "ar"};
 #define LIB_LANG_COUNT ((int)(sizeof(LIB_LANGS) / sizeof(*LIB_LANGS)))
-/* Last row of the ZL language layer: unlock the region constant compiled into
- * some games' code. The verified patch is written into the game's own main
- * module (SD card or external drive), with the original kept beside it. */
-#define LIB_REGION_ROW LIB_LANG_COUNT
-#define LIB_LANG_ROWS (LIB_LANG_COUNT + 1)
 
 static const char *lib_lang_label(const char *c) {
     if (!c[0]) return "跟着主机";
@@ -718,7 +712,7 @@ static void draw_dialog(void) {
                : U.dlg == DLG_HOME_ACTION ? 58 * 7 + 40
                : U.dlg == DLG_LINK ? 58 * (U.link_rows < HOST_ROWS ? U.link_rows : HOST_ROWS) + 40
                : U.dlg == DLG_USB_TARGET ? 58 * 2 + 40
-               : U.dlg == DLG_LANG ? 58 * 5 + 40
+               : U.dlg == DLG_LANG ? 58 * 4 + 40
                : U.dlg == DLG_CHEATS ? 58 * (cheat_dlg_count() < HOST_ROWS ? cheat_dlg_count() : HOST_ROWS) + 40
                : text_h(FONT_BODY, w - pad * 2, U.dlg_body);
     if (body_h > 400 && U.dlg != DLG_USERS && U.dlg != DLG_HOME_ACTION) body_h = 400;
@@ -956,30 +950,6 @@ static void draw_dialog(void) {
             gfx_text_ellipsis(FONT_BODY_BOLD, card.x + 14, card.y + 4, card.w - 28, C_TEXT, title);
             gfx_text_ellipsis(FONT_SMALL, card.x + 14, card.y + 28, card.w - 28, C_DIM,
                               LIB_LANGS[i][0] ? LIB_LANGS[i] : "不改写回复");
-        }
-        Rect region = {r.x + pad, y + 32 + 4 * pitch, w - pad * 2, card_h};
-        if (g_dlg_row_n < 24) {
-            g_dlg_row_rects[g_dlg_row_n] = region;
-            g_dlg_row_idx[g_dlg_row_n] = LIB_REGION_ROW;
-            g_dlg_row_n++;
-        }
-        card_row(region, U.lang_sel == LIB_REGION_ROW, false);
-        {
-            uint64_t tid = strtoull(U.lang_id, NULL, 16);
-            const char *rname = region_recipe_name(tid);
-            gfx_text_ellipsis(FONT_BODY_BOLD, region.x + 16, region.y + 4, region.w - 130, C_TEXT,
-                              "解除区域语言（写入补丁）");
-            if (U.lang_region_on) pill(region.x + region.w - 92, region.y + 12, "已开启", tint(C_GOOD, 40), C_GOOD);
-            const char *sub;
-            char subb[320];
-            if (!rname) sub = "这个游戏还没有内置的区域补丁";
-            else if (U.lang_region_on) sub = "补丁已生效（原文件存为 .bak）；再按 A 还原 exefs.nsp 和 game.ini";
-            else {
-                snprintf(subb, sizeof(subb),
-                         "%s：按 A 把原 exefs.nsp / game.ini 存为 .bak，补丁写入 exefs.nsp 并更新 game.ini", rname);
-                sub = subb;
-            }
-            gfx_text_ellipsis(FONT_SMALL, region.x + 16, region.y + 28, region.w - 32, C_DIM, sub);
         }
         int bw = hint_w("B", "取消");
         bx -= bw;
@@ -2211,7 +2181,7 @@ static void draw_header(void) {
     gfx_circle(61, cy - 5, 5, RGBA(255, 255, 255, 90));
     int x = 92 + gfx_text(FONT_HEAD, 92, ty, C_TEXT, "SeedFusion");
     gfx_text(FONT_SMALL, x + 12, ty + font_faces[FONT_HEAD].ascent - font_faces[FONT_SMALL].ascent, C_FAINT,
-             "v" SEEDSWAP_VERSION);
+             "v" APP_VERSION);
     /* Top-right language switch: [中 | EN], tap to toggle, saved in config.ini. */
     {
         const int lw = 88, lh = 36;
@@ -2740,16 +2710,6 @@ static void library_language(void) {
         snprintf(U.lang_id, sizeof(U.lang_id), "%s", g->id);
         snprintf(U.lang_name, sizeof(U.lang_name), "%s", g->name);
     }
-    U.lang_region_on = false;
-    if (U.lang_usb) {
-        RegionTarget rt;
-        memset(&rt, 0, sizeof(rt));
-        rt.root = VFS_USB;
-        snprintf(rt.exefs_bak, sizeof(rt.exefs_bak), "/games/%s/" REGION_EXEFS_BAK, U.lang_id);
-        U.lang_region_on = region_backup_exists(&rt);
-    } else if (i >= 0 && i < L->count) {
-        U.lang_region_on = lib_region_on(L, i);
-    }
     const char *cur = lib_language(U.lang_id);
     int k = 0;
     for (int j = 0; j < LIB_LANG_COUNT; j++)
@@ -2761,105 +2721,7 @@ static void library_language(void) {
     snprintf(U.dlg_title, sizeof(U.dlg_title), "%s 的语言", U.lang_name);
 }
 
-/* ZL 最后一行的动作：把这份游戏验证过的区域补丁直接写进它的 main 模块。
- * SD 卡上的游戏用库内位置（在宿主目录时打宿主里那份、备份放回库目录）；
- * U 盘库的游戏改盘上的 /games/<id>/exefs.nsp，备份也留在盘上。 */
-static void library_region_toggle(void) {
-    Library *L = &U.lib;
-    uint64_t tid = strtoull(U.lang_id, NULL, 16);
-    if (!region_recipe_exists(tid)) {
-        U.dlg = DLG_NONE;
-        message(C_INFO, "没有区域补丁",
-                "这个游戏还没有内置的区域补丁。\n\n它要是进了游戏也没字，先试上面的语言项：有些游戏只认自己带的语言包。"
-                "区域锁写在各游戏的代码里，每款游戏要单独验证过才能加规则，这里不会猜地址硬改。");
-        return;
-    }
-    RegionTarget t;
-    memset(&t, 0, sizeof(t));
-    t.title_id = tid;
-    t.name = U.lang_name;
-    int gi = -1;
-    if (U.lang_usb) {
-        t.root = VFS_USB;
-        snprintf(t.exefs, sizeof(t.exefs), "/games/%s/exefs.nsp", U.lang_id);
-        snprintf(t.game_ini, sizeof(t.game_ini), "/games/%s/game.ini", U.lang_id);
-        snprintf(t.exefs_bak, sizeof(t.exefs_bak), "/games/%s/" REGION_EXEFS_BAK, U.lang_id);
-        snprintf(t.game_ini_bak, sizeof(t.game_ini_bak), "/games/%s/" REGION_GAME_INI_BAK, U.lang_id);
-        if (!usbmsc_ready() && !usbmsc_mount()) {
-            U.dlg = DLG_NONE;
-            message(C_BAD, "读不到外接盘", "%s", usbmsc_error());
-            return;
-        }
-    } else {
-        gi = find_game(U.lang_id);
-        const char *why = gi >= 0 ? lib_region_blocker(L, gi) : "库里找不到这个游戏。";
-        if (why) {
-            U.dlg = DLG_NONE;
-            message(C_WARN, "暂不能打区域补丁", "%s", why);
-            return;
-        }
-        if (!lib_region_target(L, gi, &t)) {
-            U.dlg = DLG_NONE;
-            message(C_WARN, "暂不能打区域补丁", "它的文件不在 SD 卡上，先在库页按 A 把它准备好。");
-            return;
-        }
-    }
-    bool was_on = region_backup_exists(&t);
-    char err[360] = "";
-    begin_progress(was_on ? "正在移除区域补丁" : "正在写入区域补丁");
-    plat_keep_awake(true);
-    RegionOutcome res = region_toggle(&t, !was_on, progress_cb, err, sizeof(err));
-    plat_keep_awake(false);
-    if (res != REGION_RES_FAILED) {
-        if (gi >= 0) lib_region_changed(L, gi);
-        else lib_usbplay_sync_staged(L, U.lang_id, t.exefs, t.root);
-    }
-    reload();
-    switch (res) {
-    case REGION_RES_APPLIED:
-        message(C_ACCENT, "区域补丁已写入",
-                "%s 的区域判断已经改成 2，语言全放行。\n\n"
-                "已把原来的 exefs.nsp 和 game.ini 改名为 %s、%s 留作备用；"
-                "生成的 %s 改名为 exefs.nsp，新的 game.ini 里 exefs_sha256 也改成了补丁后 exefs.nsp 的 SHA-256。\n\n"
-                "想恢复原样，再进这里按 A，会把两个 .bak 放回原来的名字。\n"
-                "它只对应这一版代码（build ID %s），游戏更新后需要重新打一次。",
-                U.lang_name, REGION_EXEFS_BAK, REGION_GAME_INI_BAK, REGION_TEMP_NAME, region_recipe_build(tid));
-        break;
-    case REGION_RES_RESTORED:
-        message(C_INFO, "区域补丁已移除",
-                "%s 的 exefs.nsp 和 game.ini 已从 %s、%s 恢复成原版，备份已删除。", U.lang_name, REGION_EXEFS_BAK,
-                REGION_GAME_INI_BAK);
-        break;
-    case REGION_RES_ADOPTED:
-        message(C_ACCENT, "补丁已接管",
-                "游戏文件里本来就已经有这套区域补丁（可能是之前的 Mod 或 IPS 打的）。\n\n已按补丁值反推出原版 "
-                "exefs.nsp 存成 %s、原 game.ini 存成 %s，并把 game.ini 的 exefs_sha256 改成当前 exefs.nsp 的哈希、"
-                "记为开启；再进这里按 A 可以把它恢复成原版。",
-                REGION_EXEFS_BAK, REGION_GAME_INI_BAK);
-        break;
-    case REGION_RES_REVERTED:
-        message(C_INFO, "区域补丁已移除",
-                "游戏文件里的补丁指令已改回原版，game.ini 的 exefs_sha256 也同步成了原版 exefs.nsp 的哈希。");
-        break;
-    case REGION_RES_NOTHING:
-        message(C_INFO, "无需更改", "游戏文件现在就是你要的状态，没有改动任何文件。");
-        break;
-    case REGION_RES_STALE_BACKUP:
-        message(C_WARN, "旧备份已丢弃",
-                "游戏文件已经换过版本（或已被其他工具改过），旧的 %s / %s 和它对不上，已删除；当前文件没有被改动。",
-                REGION_EXEFS_BAK, REGION_GAME_INI_BAK);
-        break;
-    default:
-        message(C_BAD, "没有改成", "%s", err[0] ? err : "未知错误，游戏文件未改动。");
-        break;
-    }
-}
-
 static void library_lang_choose(void) {
-    if (U.lang_sel == LIB_REGION_ROW) {
-        library_region_toggle();
-        return;
-    }
     const char *code = LIB_LANGS[U.lang_sel];
     if (!lib_set_language(U.lang_id, code)) {
         U.dlg = DLG_NONE;
@@ -5193,7 +5055,7 @@ bool ui_input(uint64_t b) {
     }
     if (U.dlg == DLG_LANG) {
         int total = LIB_LANG_COUNT;
-        int sel = U.lang_sel == LIB_REGION_ROW ? 0 : U.lang_sel;
+        int sel = U.lang_sel < 0 || U.lang_sel >= total ? 0 : U.lang_sel;
         const int cols = 4;
         int rows = (total + cols - 1) / cols;
         int dy = (b & BTN_DOWN ? 1 : 0) - (b & BTN_UP ? 1 : 0);
@@ -5286,15 +5148,6 @@ bool ui_input(uint64_t b) {
                 snprintf(U.dlg_body, sizeof(U.dlg_body), "主机将把版本 %u 视为最新版，主页不再提示更新。在主页按 Y 可撤销。", U.home.version);
             }
         } else if (b & BTN_B) U.dlg = DLG_NONE;
-        return true;
-    }
-    if (U.dlg == DLG_LANG) {
-        int dy = (b & BTN_DOWN ? 1 : 0) - (b & BTN_UP ? 1 : 0);
-        if (dy) U.lang_sel = (U.lang_sel + dy + LIB_LANG_ROWS) % LIB_LANG_ROWS;
-        if (U.lang_sel < U.lang_top) U.lang_top = U.lang_sel;
-        if (U.lang_sel >= U.lang_top + HOST_ROWS) U.lang_top = U.lang_sel - HOST_ROWS + 1;
-        if (b & BTN_A) library_lang_choose();
-        else if (b & BTN_B) U.dlg = DLG_NONE;
         return true;
     }
     if (U.dlg == DLG_USB_TARGET) {

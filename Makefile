@@ -3,6 +3,7 @@ $(error "Please set DEVKITPRO in your environment")
 endif
 
 TARGET := SeedFusion
+APP_VERSION := 1.0.3
 VERSION := 1.11.0
 ADD_TO_HOME := 1
 BUILD := build
@@ -11,7 +12,7 @@ include $(DEVKITPRO)/libounce/switch2_cpu.mk
 
 ARCH := $(SWITCH2_CPU) -mtp=soft -fPIE
 CFLAGS := $(ARCH) -std=gnu11 -O2 -Wall -Wextra -Wno-format-truncation -ffunction-sections -fdata-sections \
-    -D__SWITCH__ -D__SWITCH2__ -DADD_TO_HOME=$(ADD_TO_HOME) -DSEEDSWAP_VERSION=\"$(VERSION)\" \
+    -D__SWITCH__ -D__SWITCH2__ -DADD_TO_HOME=$(ADD_TO_HOME) -DSEEDSWAP_VERSION=\"$(VERSION)\" -DAPP_VERSION=\"$(APP_VERSION)\" \
     -I$(DEVKITPRO)/portlibs/switch2/include -I$(DEVKITPRO)/libounce/include -I$(DEVKITPRO)/portlibs/switch/include \
     -Isource -Ilibhaze/include -Ithird_party/fatfs
 CXXFLAGS := $(ARCH) -std=gnu++23 -O2 -Wall -Wextra -Wno-format-truncation -ffunction-sections -fdata-sections -fno-rtti \
@@ -57,7 +58,7 @@ $(BUILD)/haze_%.o: libhaze/source/%.cpp $(HEADERS) | $(BUILD)
 $(BUILD)/sigplugin.o: source/sigplugin.S plugin/seedswap-sig.nso | $(BUILD)
 	$(PREFIX)gcc $(ARCH) -c $< -o $@
 
-$(BUILD)/standinmod.o: source/standinmod.S standin/standin.nso | $(BUILD)
+$(BUILD)/standinmod.o: source/standinmod.S standin/standin.nso standin/standin-lang.nso | $(BUILD)
 	$(PREFIX)gcc $(ARCH) -c $< -o $@
 
 $(BUILD)/ff.o: third_party/fatfs/ff.c third_party/fatfs/ff.h source/ffconf.h | $(BUILD)
@@ -77,7 +78,7 @@ $(BUILD)/$(TARGET).elf: $(OBJS)
 	$(PREFIX)g++ $(LDFLAGS) $^ $(LIBS) -o $@
 
 $(BUILD)/$(TARGET).nacp: | $(BUILD)
-	$(DEVKITPRO)/tools/bin/nacptool --create "SeedFusion" "Yunwo" "1.0.2" $@
+	$(DEVKITPRO)/tools/bin/nacptool --create "SeedFusion" "Yunwo" "$(APP_VERSION)" $@
 
 $(TARGET).nro: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).nacp assets/icon.jpg
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(BUILD)/$(TARGET).nacp --icon=assets/icon.jpg

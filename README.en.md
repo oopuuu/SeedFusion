@@ -1,4 +1,4 @@
-# SeedFusion v1.0.2
+# SeedFusion v1.0.3
 
 **作者 / Author: Yunwo**
 
@@ -44,7 +44,6 @@ The other small features and the file manager were made along the way once we ha
 | **Home page tools** | Manage Home menu entries, hide/restore update prompts, repair broken entries |
 | **File manager** | Touch-driven copy, move, paste, create folder and delete across SD card and USB drives |
 | **Per-game language** | Press `ZL` in the library to tell a game which language it "thinks" it is running in — rescues Asian-region titles that otherwise show no text |
-| **Region unlock** | Installs a built-in IPS32 region patch under `SD:/kaihen/exefs_patches` for games whose region is compiled into code (currently 零 红蝶 / Fatal Frame II); the game file itself is never modified |
 | **New touch UI** | Card layout, swipe scrolling and dragging, touch action buttons, dialogs and scrollbars all respond to touch |
 | **Chinese / English switch** | The `中 / EN` pill at the top right toggles all UI text (including dialogs, toasts and logs). Fully offline and saved to `config.ini` |
 | **Keep screen awake** | While SeedFusion is open the system auto-sleep and dimming are disabled (restored on exit), so long MTP transfers, conversions and USB copies are not interrupted by the screen turning off |
@@ -99,7 +98,7 @@ The first two provide nx2's RomFS redirection (running games straight from the d
 
 ## 3. Installation
 
-1. Download `SeedFusion-v1.0.2.zip` (software + English disclaimer DISCLAIMER.md + licenses + README in Chinese/English bundle) from [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest).
+1. Download `SeedFusion-v1.0.3.zip` (software + English disclaimer DISCLAIMER.md + licenses + README in Chinese/English bundle) from [Releases](https://github.com/yunwo-newbee/SeedFusion/releases/latest).
 2. Unzip it and copy `SeedFusion.nro` to `SD:/switch/SeedFusion.nro` (any subfolder under `switch/` is fine).
 3. Home menu → Album / hbmenu → run **SeedFusion**.
 4. For running from a USB drive / fixing slow USB reads: extract `kaiHEN-20261208.1-hen-main-exfat-fix.zip` from the release to the SD card root (it contains `kaihen/bin/hen/main`; back up the original first), then fully power off and reboot.
@@ -108,8 +107,8 @@ The first two provide nx2's RomFS redirection (running games straight from the d
 
 | Asset | Purpose |
 |---|---|
-| `SeedFusion-v1.0.2.zip` | **Software + English disclaimer DISCLAIMER.md + licenses + README in Chinese/English bundle**: unzip and put `SeedFusion.nro` into `SD:/switch/` |
-| `SeedFusion-PC-Converter-v1.2.zip` | **PC-side converter** (Windows, `.pyw` + instructions): converts `.nup` to `games/<id>/` on your PC; supports the SeedFusion library format only; copy to `SD:/switch/seedswap/games/` or `<drive>/games/` |
+| `SeedFusion-v1.0.3.zip` | **Software + English disclaimer DISCLAIMER.md + licenses + README in Chinese/English bundle**: unzip and put `SeedFusion.nro` into `SD:/switch/` |
+| `SeedFusion-PC-Converter-v1.4.zip` | **PC-side converter, standalone** (Windows, bundled Python runtime; unzip and double-click `启动转换器.bat`): converts `.nup` to `games/<id>/` on your PC; produces only the standard SeedFusion game folder (no NX2-FLOW / `exefs/` folders); copy to `SD:/switch/seedswap/games/` or `<drive>/games/` |
 | `kaiHEN-20261208.1-hen-main-exfat-fix.zip` | **The only modified kaiHEN file** (contains `kaihen/bin/hen/main`) that fixes slow USB game reads; extract to the SD card root to overwrite, then fully power off and boot. The full kaiHEN bundle is no longer shipped |
 
 > The data directory stays `SD:/switch/seedswap/`; existing `games/`, `saves/` and `backups/` are reused as-is.
@@ -180,7 +179,6 @@ SD:/switch/seedswap/
 
 USB:/games/<title id>/       # same layout as on the card
 SD:/kaihen/contents/<host>/  # temporary exefs.nsp, nx2.ini, usbplay.txt while running from drive
-SD:/kaihen/exefs_patches/    # region patch IPS32 written by SeedFusion
 SD:/kaihen/layeredfs/usb-status.txt  # drive-run status / diagnostics
 ```
 
@@ -224,7 +222,7 @@ After changing Chinese UI strings, regenerate the font atlas (needs Python + Pil
 python assets/make_fonts.py
 ```
 
-`VERSION` in the Makefile is the SeedSwap version the conversion backend is aligned with (written as the source marker in `game.ini`); the NACP version is on the `nacptool` line. Run `rm -rf build` after changing either.
+`APP_VERSION` in the Makefile is SeedFusion's own version (shown at the top left of the UI and written into the NACP); `VERSION` is the SeedSwap version the conversion backend is aligned with (written as the source marker in `game.ini`). Run `rm -rf build` after changing either.
 
 ---
 

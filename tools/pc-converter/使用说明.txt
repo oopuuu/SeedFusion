@@ -1,16 +1,25 @@
-SeedSwap 转换器 · PC 端 v1.1
-================================
+SeedFusion PC 转换器 v1.4（独立版，内置 Python）
+================================================
 
-v1.1 改了什么
+v1.4 改了什么
 -------------
-- 「3. 输出位置」那一行右边多了一个勾：转换后自校验（结构 + 哈希），默认勾着，可以取消；
-  命令行对应 --no-verify。
-- 自校验改成只读 romfs 的头和表，不再把整份 romfs 读进内存——之前 90 GB 的包会在这一步
-  卡到像死机（进度条停在 100% 不动），现在秒级过完。
+- 取消 NX2-FLOW 相关功能：只输出 SeedFusion / SeedSwap 认的标准游戏目录
+  （exefs.nsp、romfs.bin、game.ini，可选 control.nacp、icon.jpg），
+  不再提供“解压 exefs.nsp 以适配 nx2-flow”的选项，也不会生成 exefs/ 之类的多余文件夹。
+  上一版 v1.3 解压出来的 exefs/ 目录留在游戏目录里时，SeedFusion 按 R3 回传会校验报错并导致
+  该游戏文件丢失；如果之前的游戏目录是用 v1.3 转的，请删掉该游戏目录（games/<id>）
+  用 v1.4 重转一次。
+- 脱离环境，自带 Python：本目录下 python/ 已内置运行所需的完整 Python 3.15.2 运行时
+  （含 tkinter 界面库、compression.zstd、可选 Pillow 图像缩图），电脑上不装 Python 也能用。
+  整个文件夹可以直接拷到别的 Windows 电脑上运行。
+- 转换逻辑与 v1.2 相同：对齐 SeedSwap 1.11.0 的 .nup 读取规则（共享文件项、未使用目录、
+  目录 count 修复与目录树校验），转换后自校验（只读 romfs 头表，大包秒级）。
+
+v1.2 / v1.1 的说明见文末“历史”。
 
 干什么用的
 ----------
-把 .nup 包（或者已经解包好的明文 dump）在电脑上直接转成 SeedSwap-MTP 能跑的游戏目录，
+把 .nup 包（或者已经解包好的明文 dump）在电脑上直接转成 SeedFusion 能跑的游戏目录，
 不用在 Switch 上花几个小时转：
 
     games/<title id>/
@@ -20,9 +29,10 @@ v1.1 改了什么
         control.nacp   有就带上
         icon.jpg       有就带上（自动缩到 256×256）
 
-转完把整个 games 文件夹拷到：
-    SD 卡：SD:/switch/seedswap/games/<id>
-    U 盘：<盘根>/games/<id>          ← 界面里选「U 盘」这一项
+转完把整个 games 文件夹拷到 SD 卡：SD:/switch/seedswap/games/<id>
+（或按 SeedFusion 的 U 盘直跑格式放到 U 盘 <盘根>/games/<id>，界面里选「U 盘」这一项）。
+
+目录里不要放额外的文件夹（例如 nx2-flow 的 exefs/ 解包目录），否则主机端回传会报错。
 
 不需要密钥
 ----------
@@ -32,9 +42,7 @@ v1.1 改了什么
 
 怎么用（图形界面）
 ------------------
-1. 双击 SeedSwap转换器.pyw
-   （如果双击没反应，说明 .pyw 没关联到 Python：按住 Shift 右键 → 打开方式 → 选
-    D:\Program Files\Python\pythonw.exe）
+1. 双击本目录里的「启动转换器.bat」（它调用内置的 python\pythonw.exe 运行转换器）。
 2. 「1. 输入」选「.nup 包」，点「选择…」挑一个 .nup；
    也可以选「解包目录」，指向含 exefs/ 和 romfs/ 的文件夹。
 3. 选完会自动读出标题：本体 / 更新 / DLC 的数量、名称、发行商、版本都填好，可以手改。
@@ -55,9 +63,11 @@ v1.1 改了什么
 
 怎么用（命令行，方便批量）
 --------------------------
-    python "SeedSwap转换器.pyw" --list --nup a.nup
-    python "SeedSwap转换器.pyw" --nup a.nup --out-root E:\ --layout usb --overwrite
-    python "SeedSwap转换器.pyw" --dump D:\dump\game --out-root E:\ --layout sd
+在本目录打开命令行（cmd / PowerShell）：
+
+    python\python.exe "SeedSwap转换器.pyw" --list --nup a.nup
+    python\python.exe "SeedSwap转换器.pyw" --nup a.nup --out-root E:\ --layout usb --overwrite
+    python\python.exe "SeedSwap转换器.pyw" --dump D:\dump\game --out-root E:\ --layout sd
 
     --layout usb   写到 <root>/games/<id>
     --layout sd    写到 <root>/switch/seedswap/games/<id>
@@ -78,13 +88,12 @@ v1.1 改了什么
 - 写之前先看目标盘剩余空间，不够就拦下来（需要 romfs + 32 MB/更多的代码镜像）。
 
 
-环境要求
+运行环境
 --------
-- Windows + Python 3.14 以上（自带 zstd 解压，界面用 tkinter）。
-- Python 3.13 及以下也能跑，但要先装 zstandard：
-      python -m pip install zstandard
-- 可选 Pillow：装了会把封面图缩成 256×256（SeedSwap 库列表要的尺寸）；没装就原样写进去。
+- 直接使用本目录内置的 python\（Python 3.15.2，含 tkinter、compression.zstd、Pillow），
+  无需在电脑上安装 Python，也不依赖环境变量或注册表。
 - 常驻内存只有几 MB 的块，90 GB 的包也不会把内存吃爆，但目标盘要有足够空间。
+- 要放到别的电脑上：把整个 SeedFusion-PC-Converter-v1.4 文件夹一起拷走即可。
 
 
 它做不到的事（和主机端一致）
@@ -93,6 +102,16 @@ v1.1 改了什么
 - 不做 DLC 目录（.nup 里的 addon 不会单独拆成 dlc 目录）。
 - 不解密：加密包先解包。
 - 挂到主页（安装到 HOME）仍然要在主机上做。
+- 不支持 NX2-FLOW 的模块/目录结构（exefs/ 解包目录、romfs.map 等都不要用本工具生成）。
+
+
+历史
+----
+v1.3：曾加入“解压 exefs.nsp 以适配 nx2-flow”选项——已取消（会在游戏目录里多出
+      nx2-flow 用的文件夹，SeedFusion R3 回传时报错并导致游戏文件丢失）。
+v1.2：对齐 SeedSwap 1.11.0 的 .nup 读取规则：支持多个目录共享同一个文件项、允许包里存在
+      未使用的目录、补齐目录 count 为 0 的自动修复和目录树校验。
+v1.1：转换后自校验（只读 romfs 头表，大包秒级）；界面加“转换后自校验”勾选，命令行 --no-verify。
 
 
 排错

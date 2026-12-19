@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
+"""(nx2 fork) Rewrites an NSO with its segments stored uncompressed (LZ4 off). The data segment's hash is no longer
+checked, since the tool that installs the module writes into it; the other two keep theirs.
+usage: nso_plain.py in.nso out.nso"""
 import struct
 import sys
 

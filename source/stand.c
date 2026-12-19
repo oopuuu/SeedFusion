@@ -206,11 +206,17 @@ void stand_clear(const char *dir, const char *owner) {
 bool stand_apply(const char *dir, const uint8_t *game, size_t gn, const uint8_t *run, size_t rn, unsigned used_slots,
                  const char *owner, const char *lang) {
     char names[400];
-    int missing = gn >= 0x10 && (game[0x0c] & 1) ? stand_missing(game, gn, run, rn, names, sizeof(names)) : 0;
+    /* META flag bit 0 is set on a 64-bit (AArch64) program. The stand-in module
+     * is a 64-bit NSO: a 32-bit game's process can't load it, so nothing is put
+     * in (a picked language included, it keeps the console's own language). */
+    const bool wide = gn >= 0x10 && (game[0x0c] & 1);
+    int missing = wide ? stand_missing(game, gn, run, rn, names, sizeof(names)) : 0;
     /* A picked language needs the module in the game even when the game may
      * open every service it asks for: answering "this language" is a thing only
      * a module inside the process can do. */
-    const bool want_lang = lang && lang[0];
+    const bool want_lang = wide && lang && lang[0];
+    if (!wide && lang && lang[0])
+        app_log("stand-in: %s: 32-bit game, the 64-bit stand-in (and its language slot) is left out", dir);
     int slot = 9;
     while (slot >= 0 && used_slots >> slot & 1) slot--;
     if ((!missing && !want_lang) || slot < 0) {

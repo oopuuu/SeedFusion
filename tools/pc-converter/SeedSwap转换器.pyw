@@ -19,6 +19,10 @@
 加密的 NSP/XCI 请先用 hactool / nut 解成明文 dump 再来。
 
 代码规格见《SeedSwap-游戏目录格式规范.md》。
+
+注意：本工具只输出 SeedFusion / SeedSwap 认的标准游戏目录（exefs.nsp + romfs.bin 等），
+不生成 exefs/ 解包目录，也不支持 NX2-FLOW 的模块/目录结构（那种多余目录会让主机端
+R3 回传校验报错并导致游戏文件丢失）。
 """
 from __future__ import annotations
 
@@ -38,6 +42,8 @@ GiB = 1 << 30
 EMPTY = 0xFFFFFFFF
 NONE = 0xFFFFFFFF
 
+MAX_ENTRIES = 1 << 26
+META_MAX = 32 * MiB
 STAGE_EXEFS_PAD = 32 * MiB
 STAGE_EXEFS_ROOM = 4 * MiB
 STAGE_EXEFS_MAX = 512 * MiB
@@ -45,7 +51,7 @@ STAGE_MAX_FILES = 16
 NACP_SIZE = 0x4000
 META_FIELDS = ((0x0C, 0x0D), (0x0E, 0x10), (0x14, 0x18), (0x1C, 0x20))
 
-# 1604 字节的宿主 NPDM（kaiHEN / nx2 fork 的 main.npdm 模板）。
+# 1604 字节的宿主 NPDM（kaiHEN 的 main.npdm 模板）。
 # 转换出来的每个游戏都用它当宿主，只把游戏自己的 META 字段覆盖上去。
 HOST_NPDM_B64 = ("""
 TUVUQQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
@@ -79,7 +85,7 @@ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 AAAAAAAAAAA=
 """)
 
-VERSION = "1.1"
+VERSION = "1.4"
 
 
 def align(n: int, a: int) -> int:
@@ -242,24 +248,30 @@ class Nup:
             raise ConvertError("文件表校验失败：包损坏了")
         if toc[:4] != b"TOC\x01":
             raise ConvertError("文件表格式不认识（不是 TOC\\x01）")
-        n_dir, = struct.unpack_from("<I", toc, 8)
+        n_dir, = struct.unpack_from("<Q", toc, 8)
         n_file, = struct.unpack_from("<Q", toc, 0x10)
         names_off, names_size = struct.unpack_from("<QQ", toc, 0x18)
-        if not ntitles or n_dir < 2 * ntitles:
+        if not ntitles or ntitles != struct.unpack_from("<I", head, 0x48)[0] or \
+           n_dir < 2 * ntitles or n_dir > MAX_ENTRIES or n_file > MAX_ENTRIES:
             raise ConvertError("文件表布局不认识")
-        self.toc = toc
+        self.toc = bytearray(toc)
         self.ntitles, self.ndirs, self.nfiles = ntitles, n_dir, n_file
-        self.nchildren = n_dir + n_file - ntitles
-        at = 0x30 + 0x40 * ntitles
-        self.dirs_at = at
-        at += 0x18 * n_dir
-        self.files_at = at
-        at += 0x50 * n_file
-        self.children_at = at
-        at += 4 * self.nchildren
-        if at > names_off or names_off + names_size > toc_size:
+        self.dirs_at = 0x30 + 0x40 * ntitles
+        self.files_at = self.dirs_at + 0x18 * n_dir
+        self.children_at = self.files_at + 0x50 * n_file
+        if self.children_at > names_off or names_off > toc_size or names_size > toc_size - names_off:
             raise ConvertError("文件表不一致：包损坏了")
         self.names_at, self.names_size = names_off, names_size
+        capacity = (names_off - self.children_at) // 4
+        self._repair_counts(capacity)
+        self.nchildren = sum(self.dir(i)["count"] for i in range(n_dir))
+        if self.nchildren > capacity:
+            raise ConvertError("文件夹条目损坏：包损坏了")
+        for i in range(n_dir):
+            d = self.dir(i)
+            if (d["name_len"] and d["name_off"] + d["name_len"] > names_size) or \
+               d["first"] + d["count"] > self.nchildren:
+                raise ConvertError("文件夹条目损坏：包损坏了")
         self.titles = []
         for i in range(ntitles):
             r = 0x30 + 0x40 * i
@@ -271,16 +283,78 @@ class Nup:
                 "index": i, "title_id": title_id, "root": root, "exefs": exefs, "romfs": romfs,
                 "version": ver, "kind": kind, "blob_off": blob_off, "blob_size": blob_size,
             })
+        self.check_tree()
 
     # ---- 基础结构
 
     def name(self, entry_at: int, name_off: int, name_len: int) -> bytes:
-        return self.toc[self.names_at + name_off: self.names_at + name_off + name_len]
+        return bytes(self.toc[self.names_at + name_off: self.names_at + name_off + name_len])
+
+    def _repair_counts(self, capacity: int) -> None:
+        """兼容包中部分目录 count 为 0 的情况：按下一个目录的起始位置推算。"""
+        wrong = []
+        for d in range(self.ndirs):
+            e = self.dir(d)
+            first, ends = e["first"], e["first"] + e["count"]
+            nxt = self.dir(d + 1)["first"] if d + 1 < self.ndirs else capacity
+            if ends == nxt or (d + 1 == self.ndirs and ends <= nxt):
+                continue
+            if e["count"] or nxt < first or d + 1 == self.ndirs or len(wrong) == 64:
+                return
+            wrong.append(d)
+        for d in wrong:
+            first = self.dir(d)["first"]
+            nxt = self.dir(d + 1)["first"]
+            struct.pack_into("<I", self.toc, self.dirs_at + 0x18 * d + 12, nxt - first)
 
     def dir(self, i: int) -> dict:
         at = self.dirs_at + 0x18 * i
         name_off, name_len, first, count = struct.unpack_from("<IIII", self.toc, at)
-        return {"name": self.name(at, name_off, name_len), "first": first, "count": count}
+        return {"name": self.name(at, name_off, name_len), "name_off": name_off,
+                "name_len": name_len, "first": first, "count": count}
+
+    def check_tree(self) -> None:
+        """按 SeedSwap 1.11.0 规则校验目录树：允许不同目录共享文件项和未使用目录，
+        但拒绝同一目录内重复项、越界引用、共享目录树与环。"""
+        total_nodes = self.ndirs + self.nfiles
+        seen = bytearray(total_nodes)
+        slots = bytearray((self.nchildren + 7) // 8)
+        for i in range(self.ndirs):
+            d = self.dir(i)
+            first, count = d["first"], d["count"]
+            for k in range(first, first + count):
+                bit = 1 << (k & 7)
+                if slots[k >> 3] & bit:
+                    raise ConvertError("包的文件夹不构成目录树：包损坏了")
+                slots[k >> 3] |= bit
+                if self.child_at(k) >= total_nodes:
+                    raise ConvertError("包的文件夹不构成目录树：包损坏了")
+        dirs = []
+        for t in self.titles:
+            root = t["root"]
+            if root >= self.ndirs or seen[root]:
+                raise ConvertError("包的文件夹不构成目录树：包损坏了")
+            seen[root] = 1
+            dirs.append(root)
+        i = 0
+        while i < len(dirs):
+            d = self.dir(dirs[i])
+            i += 1
+            first, end = d["first"], d["first"] + d["count"]
+            for k in range(first, end):
+                v = self.child_at(k)
+                if seen[v]:
+                    raise ConvertError("包的文件夹不构成目录树：包损坏了")
+                seen[v] = 1
+                if v < self.ndirs:
+                    dirs.append(v)
+            for k in range(first, end):
+                v = self.child_at(k)
+                if v >= self.ndirs:
+                    seen[v] = 0
+
+    def child_at(self, k: int) -> int:
+        return struct.unpack_from("<I", self.toc, self.children_at + 4 * k)[0]
 
     def file(self, i: int) -> dict:
         at = self.files_at + 0x50 * i
@@ -294,7 +368,7 @@ class Nup:
     def children(self, dir_i: int):
         d = self.dir(dir_i)
         for k in range(d["count"]):
-            v, = struct.unpack_from("<I", self.toc, self.children_at + 4 * (d["first"] + k))
+            v = self.child_at(d["first"] + k)
             if v < self.ndirs:
                 yield True, v            # 目录
             else:
