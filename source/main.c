@@ -17,16 +17,20 @@
 #include <ctype.h>
 #include <switch.h>
 
+#include "aoc.h"
 #include "compat_game.h"
 #include "convert.h"
+#include "dlc_game.h"
 #include "gfx.h"
 #include "home.h"
+#include "home_prebuild.h"
 #include "hosts.h"
 #include "model.h"
 #include "mtpbridge.h"
 #include "nup.h"
 #include "nupkg.h"
 #include "platform.h"
+#include "stage.h"
 #include "streamsrc.h"
 #include "usbmsc.h"
 #include "util.h"
@@ -654,6 +658,234 @@ static void settle_update_prompt(const HomeInstall *out) {
     }
 }
 
+static int main_nup_read(void *user, uint64_t off, void *buf, size_t n) {
+    size_t got = 0;
+    return vfs_read((VfsFile *)user, (int64_t)off, buf, n, &got) != 0 || got != n;
+}
+
+typedef struct {
+    const uint8_t *hdr;
+    uint64_t tail_at;
+    const uint8_t *tail;
+    size_t tail_size;
+    uint64_t total;
+} MainMemRomfsCtx;
+
+static int main_mem_romfs_read(void *user, uint64_t off, void *buf, size_t n) {
+    const MainMemRomfsCtx *c = (const MainMemRomfsCtx *)user;
+    if (!c || off + n > c->total) return -1;
+    if (off + n <= 0x50) {
+        memcpy(buf, c->hdr + off, n);
+        return 0;
+    }
+    if (off >= c->tail_at && off + n <= c->tail_at + c->tail_size) {
+        memcpy(buf, c->tail + (off - c->tail_at), n);
+        return 0;
+    }
+    return -1;
+}
+
+typedef struct {
+    HomePrebuild *pb;
+    const uint8_t *new_hdr;
+} MainHeaderReplaceCtx;
+
+static int main_header_replace_sink(void *user, uint64_t off, const void *buf, size_t n) {
+    MainHeaderReplaceCtx *c = (MainHeaderReplaceCtx *)user;
+    if (off < 0x50) {
+        size_t h = (size_t)(0x50 - off);
+        if (h > n) h = n;
+        if (home_prebuild_write(c->pb, off, c->new_hdr + off, h)) return -1;
+        if (n > h && home_prebuild_write(c->pb, off + h, (const uint8_t *)buf + h, n - h)) return -1;
+        return 0;
+    }
+    return home_prebuild_write(c->pb, off, buf, n);
+}
+
+static int main_prebuild_romfs_sink(void *user, uint64_t off, const void *buf, size_t n) {
+    return home_prebuild_write(user, off, buf, n);
+}
+
+static bool main_nand_copy_cb(void *user, uint64_t done, uint64_t total) {
+    (void)user;
+    char txt[128];
+    snprintf(txt, sizeof(txt), "直装至机身内存 (%.2f / %.2f GB)", (double)done / 1e9, (double)total / 1e9);
+    return ui_progress(total ? (float)((double)done / (double)total) * 0.85f : -1.0f, txt);
+}
+
+static bool install_nup_direct_nand(const char *path, HomeInstall *out, char *err, size_t errn) {
+    int64_t nand_free = -1;
+    if (!home_where_ready(HOME_NAND, &nand_free, err, errn)) return false;
+
+    convert_set_dst(VFS_SD);
+    ConvertPlan plan;
+    memset(&plan, 0, sizeof(plan));
+    if (!convert_plan(&L, path, NULL, KEYS, &plan, err, errn)) return false;
+
+    int64_t sd_free = vfs_free_space(VFS_SD);
+    uint64_t sd_need = STAGE_EXEFS_PAD + (64ull << 20);
+    if (sd_free >= 0 && (uint64_t)sd_free < sd_need) {
+        snprintf(err, errn, "SD 卡需要约 %.0f MB 临时空间，当前仅剩 %.0f MB。",
+                 (double)sd_need / 1e6, (double)sd_free / 1e6);
+        return false;
+    }
+
+    char gdir[SS_PATH_MAX + 32], exefs[SS_PATH_MAX + 64], romfs_unused[SS_PATH_MAX + 64];
+    snprintf(gdir, sizeof(gdir), "%s/%016llx", GAMES_DIR, (unsigned long long)plan.programs[0].program_id);
+    bool gdir_existed = vfs_stat(VFS_SD, gdir, NULL, NULL) == 0;
+    snprintf(exefs, sizeof(exefs), "%s/exefs.nsp", gdir);
+    snprintf(romfs_unused, sizeof(romfs_unused), "%s/romfs.bin", gdir);
+
+    ConvertResult cres;
+    memset(&cres, 0, sizeof(cres));
+    if (!convert_run_exefs_only(&L, &plan, 0, false, KEYS, ui_progress, &cres, err, errn)) {
+        if (!gdir_existed && vfs_stat(VFS_SD, gdir, NULL, NULL) == 0) vfs_rmtree(VFS_SD, gdir);
+        return false;
+    }
+
+    VfsFile *nf = vfs_open(VFS_SD, path, false);
+    Nup *nup = nf ? nup_open(main_nup_read, nf, (uint64_t)vfs_size(nf), err, errn) : NULL;
+    if (!nup) {
+        if (nf) vfs_close(nf);
+        if (!err[0]) snprintf(err, errn, "Could not open .nup file.");
+        if (!gdir_existed && vfs_stat(VFS_SD, gdir, NULL, NULL) == 0) vfs_rmtree(VFS_SD, gdir);
+        return false;
+    }
+
+    const NupTitle *nt = nup_newest(nup);
+    int addon_count = nup_addon_count(nup);
+    uint64_t final_romfs_size = plan.programs[0].romfs_size;
+
+    const NupTitle **addon_t = NULL;
+    int *addon_idx = NULL;
+    RomfsNewFile *aoc_files = NULL;
+    uint8_t base_hdr[0x50] = {0};
+    uint64_t base_tail_at = 0, base_total = 0;
+    uint8_t *base_tail = NULL;
+    size_t base_tail_size = 0;
+    RomfsPlan rplan;
+    memset(&rplan, 0, sizeof(rplan));
+    HomePrebuild *prebuild = NULL;
+    char stub[SS_PATH_MAX + 100] = "";
+    bool ok = false;
+
+    if (addon_count > 0) {
+        addon_t = calloc((size_t)addon_count, sizeof(*addon_t));
+        addon_idx = calloc((size_t)addon_count, sizeof(*addon_idx));
+        aoc_files = calloc((size_t)addon_count, sizeof(*aoc_files));
+        char (*aoc_names)[16] = calloc((size_t)addon_count, 16);
+        if (!addon_t || !addon_idx || !aoc_files || !aoc_names) {
+            free(aoc_names);
+            snprintf(err, errn, "Not enough memory for bundled add-on plan.");
+            goto cleanup;
+        }
+        for (int i = 0; i < addon_count; i++) {
+            const NupTitle *at = nup_addon(nup, i);
+            uint64_t application = at ? (at->title_id & ~0xFFFull) - 0x1000 : 0;
+            int idx = at ? (int)((int64_t)at->title_id - (int64_t)(application + 0x1000)) : -1;
+            uint64_t asz = 0;
+            if (!at || !dlc_for_game(application, plan.programs[0].program_id) || idx < 0 || idx > AOC_MAX_INDEX ||
+                !nup_romfs_size(nup, at, &asz, err, errn)) {
+                free(aoc_names);
+                if (!err[0]) snprintf(err, errn, "Bundled add-on in .nup is invalid.");
+                goto cleanup;
+            }
+            addon_t[i] = at;
+            addon_idx[i] = idx;
+            aoc_files[i].size = (size_t)asz;
+        }
+        for (int i = 1; i < addon_count; i++) {
+            for (int j = i; j > 0 && addon_idx[j] < addon_idx[j - 1]; j--) {
+                int ti = addon_idx[j]; addon_idx[j] = addon_idx[j - 1]; addon_idx[j - 1] = ti;
+                const NupTitle *tt = addon_t[j]; addon_t[j] = addon_t[j - 1]; addon_t[j - 1] = tt;
+                size_t ts = aoc_files[j].size; aoc_files[j].size = aoc_files[j - 1].size; aoc_files[j - 1].size = ts;
+            }
+        }
+        for (int i = 0; i < addon_count; i++) {
+            aoc_image_name(addon_idx[i], aoc_names[i]);
+            aoc_files[i].name = aoc_names[i];
+        }
+        if (!dlc_patch_exefs_only(exefs, addon_idx, addon_count, ui_progress, err, errn) ||
+            !nup_romfs_meta(nup, nt, base_hdr, &base_tail_at, &base_tail, &base_tail_size, &base_total, err, errn)) {
+            free(aoc_names);
+            goto cleanup;
+        }
+        MainMemRomfsCtx mctx = {base_hdr, base_tail_at, base_tail, base_tail_size, base_total};
+        uint64_t append_at = (base_total + 15) & ~15ull;
+        if (!romfs_plan(main_mem_romfs_read, &mctx, base_hdr, append_at, AOC_DIRECTORY, aoc_files, addon_count,
+                        &rplan, err, errn)) {
+            free(aoc_names);
+            goto cleanup;
+        }
+        free(aoc_names);
+        final_romfs_size = rplan.new_size;
+    }
+
+    int64_t exefs_sz = 0;
+    if (vfs_stat(VFS_SD, exefs, NULL, &exefs_sz) != 0 || exefs_sz <= 0) {
+        snprintf(err, errn, "Temporary exefs.nsp could not be read.");
+        goto cleanup;
+    }
+
+    if (nand_free >= 0 && (uint64_t)nand_free < final_romfs_size + (uint64_t)exefs_sz + (128ull << 20)) {
+        snprintf(err, errn, "机身内存空间不足：需要约 %.2f GB，剩余 %.2f GB。",
+                 (double)(final_romfs_size + (uint64_t)exefs_sz) / 1e9, (double)nand_free / 1e9);
+        goto cleanup;
+    }
+
+    prebuild = home_prebuild_start(HOME_NAND, plan.programs[0].program_id, final_romfs_size, (uint64_t)exefs_sz, err, errn);
+    if (!prebuild) goto cleanup;
+
+    uint8_t sha[32];
+    bool wrote = false;
+    if (addon_count == 0) {
+        wrote = nup_romfs_write(nup, nt, main_prebuild_romfs_sink, prebuild, 0, sha, main_nand_copy_cb, NULL, err, errn);
+    } else {
+        MainHeaderReplaceCtx hctx = {prebuild, rplan.new_header};
+        wrote = nup_romfs_write(nup, nt, main_header_replace_sink, &hctx, 0, sha, main_nand_copy_cb, NULL, err, errn);
+        for (int i = 0; wrote && i < addon_count; i++) {
+            wrote = nup_romfs_write(nup, addon_t[i], main_prebuild_romfs_sink, prebuild, rplan.file_offset[i],
+                                    sha, main_nand_copy_cb, NULL, err, errn);
+        }
+        if (wrote && home_prebuild_write(prebuild, rplan.tail_at, rplan.tail, rplan.tail_size)) {
+            snprintf(err, errn, "%s", home_prebuild_error(prebuild));
+            wrote = false;
+        }
+    }
+    if (!wrote || !home_prebuild_finish_data(prebuild, err, errn)) goto cleanup;
+
+    nup_close(nup); nup = NULL;
+    vfs_close(nf); nf = NULL;
+
+    NupHomeStyle style;
+    memset(&style, 0, sizeof(style));
+    style.lookup_id = plan.programs[0].program_id & ~0xFFFull;
+    style.program_content_id = home_prebuild_content_id(prebuild);
+    if (!nupkg_build(path, &style, stub, sizeof(stub), ui_progress, err, errn)) goto cleanup;
+
+    HomeTarget t;
+    memset(&t, 0, sizeof(t));
+    t.where = HOME_NAND;
+    t.files = HOME_FILES_LIBRARY;
+    t.exefs = exefs;
+    t.romfs = romfs_unused;
+    t.prebuild = prebuild;
+    ok = home_install(stub, NULL, KEYS, &t, NULL, 0, ui_progress, out, err, errn);
+
+cleanup:
+    romfs_plan_free(&rplan);
+    free(base_tail);
+    free(aoc_files);
+    free(addon_idx);
+    free(addon_t);
+    if (nup) nup_close(nup);
+    if (nf) vfs_close(nf);
+    if (prebuild) home_prebuild_destroy(prebuild, !ok);
+    if (stub[0]) vfs_delete(VFS_SD, stub);
+    if (!gdir_existed && vfs_stat(VFS_SD, gdir, NULL, NULL) == 0) vfs_rmtree(VFS_SD, gdir);
+    return ok;
+}
+
 static bool install_dump(const char *path, Action act, char *err, size_t errn) {
     HomeTarget t;
     memset(&t, 0, sizeof(t));
@@ -666,6 +898,14 @@ static bool install_dump(const char *path, Action act, char *err, size_t errn) {
     const char *brief = slash ? slash + 1 : path;
 
     if (nup_is_name(path)) {
+        if (t.where == HOME_NAND) {
+            if (!install_nup_direct_nand(path, &out, err, errn)) return false;
+            home_facts(&out, &t);
+            settle_update_prompt(&out);
+            logline("已直装 %s → 机身（不占 SD 双倍空间）", out.name[0] ? out.name : "游戏");
+            lib_load(&L);
+            return true;
+        }
         if (t.where == HOME_SD) {
             /* The library copy is the game itself here, so it has to be able to
              * live on the SD card; the menu entry is only a few hundred MB. */
@@ -811,27 +1051,32 @@ static void run_usb_job(void) {
     snprintf(src, sizeof(src), "%s", path);
     ui_usb_job_clear();
 
-    const bool to_usb = ui_usb_job_dst() != 0;
+    const int dst = ui_usb_job_dst();
+    const bool to_nand = dst == 2;
+    const bool to_usb = dst == 1;
     convert_set_dst(to_usb ? VFS_USB : VFS_SD);
 
     WORKING = true;
     PROG = -1;
     plat_keep_awake(true);
-    logline(to_usb ? "U盘转：%s → 写回 U 盘" : "U盘转：%s → 写进卡", src);
-    snprintf(HEAD, sizeof(HEAD), to_usb ? "正在转换 U 盘上的包（直接写到 U 盘）" : "正在转换 U 盘上的包");
+    logline(to_nand ? "U盘直装：%s → 机身内存" : to_usb ? "U盘转：%s → 写回 U 盘" : "U盘转：%s → 写进卡", src);
+    snprintf(HEAD, sizeof(HEAD),
+             to_nand ? "正在从 U 盘直装至机身内存"
+                     : to_usb ? "正在转换 U 盘上的包（直接写到 U 盘）" : "正在转换 U 盘上的包");
     redraw();
 
     char err[400] = "";
     uint64_t app_id = 0;
     int64_t version_code = 0;
-    const bool ok = convert_dump(src, &app_id, &version_code, err, sizeof(err));
+    const bool ok = to_nand ? install_dump(src, ACT_INSTALL_NAND, err, sizeof(err))
+                            : convert_dump(src, &app_id, &version_code, err, sizeof(err));
     convert_set_dst(VFS_SD);
     if (ok) {
-        logline(to_usb ? "U盘转完成：%s（游戏已写在盘上，库页 U 盘项可直接跑）" : "U盘转完成：%s", src);
+        logline(to_nand ? "U盘直装完成：%s" : to_usb ? "U盘转完成：%s（游戏已写在盘上，库页 U 盘项可直接跑）" : "U盘转完成：%s", src);
         logfile("完成：%s", src);
         ui_refresh_library();
     } else {
-        logline("U盘转失败 %s：%s", src, err[0] ? err : usbmsc_error());
+        logline("%s %s：%s", to_nand ? "U盘直装失败" : "U盘转失败", src, err[0] ? err : usbmsc_error());
         logfile("失败 %s：%s", src, err[0] ? err : usbmsc_error());
     }
 
@@ -1998,7 +2243,8 @@ int main(void) {
         static uint64_t awake_at = 0;
         static bool awake_held = false;
         if (plat_ms() - awake_at > 2000) {
-            const bool busy = WORKING || live || seedmtp_busy() || pending_total() > 0;
+            const bool busy = WORKING || live || seedmtp_busy() || seedmtp_nand_busy() ||
+                              seedmtp_nand_prompt_active() || pending_total() > 0;
             awake_at = plat_ms();
             if (busy) {
                 plat_keep_awake(true);
@@ -2028,6 +2274,11 @@ int main(void) {
             seedmtp_mark("界面：收件箱处理完");
         }
 
+        if (!seedmtp_nand_busy() && seedmtp_nand_take_changed()) {
+            lib_load(&L);
+            ui_refresh_library();
+        }
+
         seedmtp_mark("界面：绘制");
         redraw();
         plat_sleep_ms(16);
@@ -2046,9 +2297,17 @@ int main(void) {
 void mtp_open_fm(void) { fm_open_root_picker(); }
 void usb_open_fm(void) { if (usbmsc_ready()) fm_open(true, VFS_USB); }
 
+const char *seedmtp_keys_path(void) { return KEYS; }
+
 void ui_mtp_stop(void) {
     /* 正在收/转的时候按 B 只是把这一单停掉；服务器留在那儿，免得电脑那头
      * 半路掉线。空着的时候按 B 才真的断开、把 USB 交还出来。 */
+    if (seedmtp_nand_busy()) {
+        seedmtp_nand_cancel();
+        logline("已停止当前内置直装任务");
+        redraw();
+        return;
+    }
     if (seedmtp_busy() || seedmtp_stream_active()) { STOP_REQ = true; return; }
     STOP_REQ = false;
     if (!seedmtp_ready()) return;
@@ -2083,7 +2342,7 @@ void ui_mtp_draw(void) {
     const bool mtp_pc = seedmtp_connected() != 0;
     gfx_text(FONT_TITLE, x + 26, y + 20, C_TEXT, "MTP 传输");
     gfx_text_wrap(FONT_SMALL, x + 26, y + 62, w - 52, 2, C_DIM,
-                  mtp_on ? "电脑上打开 Switch 的 MTP 盘，把包拖进「转换至SD」；接收和转换都在这里显示。"
+                  mtp_on ? "电脑上打开 Switch 的 MTP 盘：拖进「转换至SD」转入游戏库；拖进「安装至内置」直接将 .nup 安装到机身内存。"
                          : "MTP 现在是断开的。按 A 挂载后，电脑上才会出现 Switch 的 MTP 盘。");
     int yy = y + 108;
     char a[48], b2[48], buf[400];
@@ -2091,6 +2350,70 @@ void ui_mtp_draw(void) {
     StreamSrc *ss = seedmtp_stream_active();
     uint64_t got = ss ? stream_written(ss) : 0;
     uint64_t tot = ss ? stream_size(ss) : 0;
+
+    char nand_name[160] = "", nand_detail[400] = "";
+    uint64_t nand_got = 0, nand_tot = 0;
+    float nand_frac = -1.0f;
+    double nand_bps = 0.0;
+    int nand_state = 0;
+    if (!ss) seedmtp_nand_status(nand_name, sizeof(nand_name), nand_detail, sizeof(nand_detail),
+                                 &nand_got, &nand_tot, &nand_frac, &nand_bps, &nand_state);
+
+    if (!ss && nand_state != 0) {
+        const char *st_text = nand_state == 1 ? "正在接收 .nup（直装至内置）"
+                            : nand_state == 2 ? "正在转换 .nup（直装至内置）"
+                            : nand_state == 3 ? "正在直装至机身内存"
+                            : nand_state == 4 ? "直装至机身内存完成"
+                                              : "直装至机身内存失败";
+        const uint32_t st_col = nand_state == 5 ? C_BAD : nand_state == 4 ? C_GOOD : C_ACCENT;
+        gfx_text(FONT_BODY, x + 26, yy, st_col, st_text);
+        yy += 34;
+
+        if (nand_name[0]) {
+            gfx_text_wrap(FONT_SMALL, x + 26, yy, w - 52, 1, C_TEXT, nand_name);
+            yy += 26;
+        }
+        fmt_bytes(nand_got, a, sizeof(a));
+        fmt_bytes(nand_tot, b2, sizeof(b2));
+        if (nand_state >= 1 && nand_state <= 3 && nand_bps > 0.0) {
+            snprintf(buf, sizeof(buf), "已接收 %s / %s（%.1f MB/s）", a, b2, nand_bps / 1048576.0);
+        } else {
+            snprintf(buf, sizeof(buf), "已接收 %s / %s", a, b2);
+        }
+        gfx_text(FONT_SMALL, x + 26, yy, C_TEXT, buf);
+        yy += 30;
+
+        float show_pc = nand_state == 1 ? (nand_tot ? (float)((double)nand_got / (double)nand_tot) : 0.0f)
+                      : nand_state == 4 ? 1.0f
+                                        : nand_frac;
+        if (show_pc >= 0.0f) {
+            double pc = (double)show_pc;
+            if (pc < 0) pc = 0;
+            if (pc > 1) pc = 1;
+            Rect bar = {x + 26, yy, w - 52, 18};
+            gfx_round(bar, 9, C_PANEL2);
+            if (pc > 0.001) gfx_round((Rect){bar.x, bar.y, (int)(bar.w * pc), bar.h}, 9, st_col);
+            snprintf(buf, sizeof(buf), "%.1f%%", pc * 100.0);
+            gfx_text(FONT_SMALL, bar.x + bar.w - gfx_text_width(FONT_SMALL, buf), bar.y + 24, st_col, buf);
+            yy += 52;
+        } else yy += 6;
+
+        int64_t nf = seedmtp_nand_free();
+        fmt_bytes((uint64_t)vfs_free_space(VFS_SD), a, sizeof(a));
+        if (nf >= 0) {
+            fmt_bytes((uint64_t)nf, b2, sizeof(b2));
+            snprintf(buf, sizeof(buf), "SD 剩余 %s      机身内存剩余 %s", a, b2);
+        } else {
+            snprintf(buf, sizeof(buf), "SD 剩余 %s", a);
+        }
+        gfx_text(FONT_SMALL, x + 26, yy, C_WARN, buf);
+        yy += 30;
+
+        if (nand_detail[0]) {
+            gfx_text_wrap(FONT_SMALL, x + 26, yy, w - 52, 2, nand_state == 5 ? C_BAD : C_DIM, nand_detail);
+        }
+        return;
+    }
 
     gfx_text(FONT_BODY, x + 26, yy,
              ss ? C_ACCENT : mtp_on ? C_TEXT : C_BAD,
@@ -2126,11 +2449,18 @@ void ui_mtp_draw(void) {
         fmt_bytes(tot, c3, sizeof(c3));
         snprintf(buf, sizeof(buf), "SD 剩余 %s      实际需要 %s", b2, c3);
     } else {
-        snprintf(buf, sizeof(buf), "SD 剩余 %s      实际需要：等电脑把包大小报过来", b2);
+        int64_t nf = seedmtp_nand_free();
+        if (nf >= 0) {
+            char c3[48];
+            fmt_bytes((uint64_t)nf, c3, sizeof(c3));
+            snprintf(buf, sizeof(buf), "SD 剩余 %s      机身内存剩余 %s", b2, c3);
+        } else {
+            snprintf(buf, sizeof(buf), "SD 剩余 %s      实际需要：等电脑把包大小报过来", b2);
+        }
     }
     gfx_text(FONT_SMALL, x + 26, yy, C_WARN, buf);
     yy += 30;
-    gfx_text(FONT_SMALL, x + 26, yy, C_DIM, "目标盘 /switch/seedswap/inbox/convert");
+    gfx_text(FONT_SMALL, x + 26, yy, C_DIM, "目标盘 转换至SD [convert] / 安装至内置 [install-nand]");
     yy += 34;
 
     if (PROG >= 0) {

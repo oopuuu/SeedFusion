@@ -2,6 +2,12 @@
 #include "util.h"
 
 #include <stdarg.h>
+
+#ifdef __SWITCH__
+#include <switch.h>
+#else
+#include <stdatomic.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -220,6 +226,27 @@ bool write_text(VfsRoot r, const char *path, const char *text) {
 
 static char g_log[16384];
 static size_t g_log_len;
+#ifdef __SWITCH__
+static Mutex g_log_mutex;
+#else
+static atomic_flag g_log_lock = ATOMIC_FLAG_INIT;
+#endif
+
+static void log_lock(void) {
+#ifdef __SWITCH__
+    mutexLock(&g_log_mutex);
+#else
+    while (atomic_flag_test_and_set_explicit(&g_log_lock, memory_order_acquire)) plat_sleep_ms(1);
+#endif
+}
+
+static void log_unlock(void) {
+#ifdef __SWITCH__
+    mutexUnlock(&g_log_mutex);
+#else
+    atomic_flag_clear_explicit(&g_log_lock, memory_order_release);
+#endif
+}
 
 void app_log(const char *fmt, ...) {
     char line[512], stamp[32];
@@ -231,6 +258,7 @@ void app_log(const char *fmt, ...) {
     va_end(ap);
     strncat(line, "\n", sizeof(line) - strlen(line) - 1);
     size_t n = strlen(line);
+    log_lock();
     if (g_log_len + n >= sizeof(g_log)) {
         size_t drop = g_log_len / 2;
         memmove(g_log, g_log + drop, g_log_len - drop);
@@ -243,12 +271,12 @@ void app_log(const char *fmt, ...) {
     int64_t size = 0;
     if (vfs_stat(VFS_SD, path, &dir, &size) != 0) {
         mkdirs(VFS_SD, SS_CONFIG);
-        if (vfs_create(VFS_SD, path, 0) != 0) return;
-        size = 0;
+        if (vfs_create(VFS_SD, path, 0) == 0) size = 0;
+        else goto done;
     } else if (size > 512 * 1024) {
         vfs_delete(VFS_SD, path);
-        if (vfs_create(VFS_SD, path, 0) != 0) return;
-        size = 0;
+        if (vfs_create(VFS_SD, path, 0) == 0) size = 0;
+        else goto done;
     }
     VfsFile *f = vfs_open(VFS_SD, path, true);
     if (f) {
@@ -256,6 +284,8 @@ void app_log(const char *fmt, ...) {
         vfs_flush(f);
         vfs_close(f);
     }
+done:
+    log_unlock();
 }
 
 const char *app_log_tail(void) { return g_log; }

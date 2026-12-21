@@ -782,6 +782,12 @@ int home_placeholder_write(const uint8_t placeholder[16], int64_t off, const voi
     fclose(f);
     return 0;
 }
+int home_placeholder_has(const uint8_t placeholder[16]) {
+    char name[33], path[600];
+    hexs(placeholder, 16, name);
+    if (home_path(path, sizeof(path), "placeholders", name, ".nca")) return -1;
+    return access(path, F_OK) == 0;
+}
 int home_placeholder_delete(const uint8_t placeholder[16]) {
     char name[33], path[600];
     hexs(placeholder, 16, name);

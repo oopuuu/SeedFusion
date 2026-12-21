@@ -29,7 +29,7 @@ $(BUILD):
 	mkdir -p $@
 
 CSOURCES := main model util gfx i18n i18n_table nsp plat_switch font_data compat_game crypto dlcpkg dumpcheck users aoc dlc_game \
-    ncz pkg stage fixes compat_words convert mods hosts klfs home vfs_split wb nup nupkg titleinfo stand streamsrc ui usbmsc \
+    ncz pkg stage fixes compat_words convert mods hosts klfs home home_prebuild vfs_split wb nup nup_stream nupkg titleinfo stand streamsrc ui usbmsc \
     usbmove region_core region
 COMPAT := a64 nsofile cmpt compat
 HAZE := async_usb_server device_properties event_reactor haze log ptp_object_database ptp_object_heap \

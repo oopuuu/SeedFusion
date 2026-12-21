@@ -1348,6 +1348,15 @@ int home_placeholder_create(const uint8_t content[16], uint8_t placeholder_out[1
     return 0;
 }
 
+int home_placeholder_has(const uint8_t placeholder[16]) {
+    NcmPlaceHolderId ph;
+    memcpy(&ph, placeholder, 16);
+    bool has = false;
+    Result rc = ncmContentStorageHasPlaceHolder(&g_home_cs, &has, &ph);
+    if (R_FAILED(rc)) { home_fail("check a placeholder", rc); return -1; }
+    return has ? 1 : 0;
+}
+
 int home_placeholder_write(const uint8_t placeholder[16], int64_t off, const void *buf, size_t n) {
     NcmPlaceHolderId ph;
     memcpy(&ph, placeholder, 16);

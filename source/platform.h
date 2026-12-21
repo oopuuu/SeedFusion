@@ -147,6 +147,7 @@ void home_close(void);
 int64_t home_free_space(void);
 int home_record_exists(uint64_t app);
 int home_placeholder_create(const uint8_t content[16], uint8_t placeholder_out[16], int64_t size);
+int home_placeholder_has(const uint8_t placeholder[16]);
 int home_placeholder_write(const uint8_t placeholder[16], int64_t off, const void *buf, size_t n);
 int home_placeholder_delete(const uint8_t placeholder[16]);
 int home_content_register(const uint8_t content[16], const uint8_t placeholder[16]);

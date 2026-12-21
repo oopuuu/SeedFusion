@@ -159,6 +159,17 @@ typedef struct {
     char name[48];
 } StubNca;
 
+bool nupkg_pfs_section_size(size_t size, uint64_t *section_size) {
+    if (!size) return false;
+    uint32_t block = PFS_BLOCK;
+    while ((uint64_t)size > (uint64_t)block * (block / 32u) && block < (1u << 24)) block <<= 1;
+    if ((uint64_t)size > (uint64_t)block * (block / 32u)) return false;
+    size_t blocks = (size - 1) / block + 1;
+    size_t table = 32 * blocks, body_at = (size_t)align_up(table, 0x200);
+    *section_size = align_up((uint64_t)body_at + (uint64_t)size, 0x200);
+    return true;
+}
+
 bool nupkg_pfs_head(const uint8_t *pfs, size_t size, uint8_t fs[0x200], uint8_t **head, size_t *head_size,
                     uint64_t *section_size) {
     if (!size) return false;
@@ -611,8 +622,8 @@ static bool file_sink(void *ctx, const void *data, size_t n) {
     return !o->stopped;
 }
 
-bool nupkg_build(const char *nup_path, const NupHomeStyle *style, char *out_path, size_t outn,
-                 ProgressFn cb, char *err, size_t errn) {
+bool nupkg_build_reader(NupReadFn read, void *user, uint64_t size, const char *nup_name, const NupHomeStyle *style,
+                        char *out_path, size_t outn, ProgressFn cb, char *err, size_t errn) {
     StubNca nca[3];
     memset(nca, 0, sizeof(nca));
     StageExefs x;
@@ -624,12 +635,8 @@ bool nupkg_build(const char *nup_path, const NupHomeStyle *style, char *out_path
     Nup *n = NULL;
     out_path[0] = 0;
     if (cb) cb(-1.0f, "Reading the game's code");
-    VfsFile *in = vfs_open(VFS_SD, nup_path, false), *out = NULL;
-    if (!in) {
-        snprintf(err, errn, "The .nup cannot be opened (%s).", vfs_last_error());
-        return false;
-    }
-    if (!(n = nup_open(vfs_cb, in, (uint64_t)vfs_size(in), e2, sizeof(e2)))) {
+    VfsFile *out = NULL;
+    if (!(n = nup_open(read, user, size, e2, sizeof(e2)))) {
         snprintf(err, errn, "%s", e2);
         goto done;
     }
@@ -654,7 +661,7 @@ bool nupkg_build(const char *nup_path, const NupHomeStyle *style, char *out_path
         }
         wr64(x.game_npdm + aci + 0x10, app_id);
     }
-    nsp_name_from_file(nup_path, name, sizeof(name));
+    nsp_name_from_file(nup_name, name, sizeof(name));
     if (!name[0]) snprintf(name, sizeof(name), "%016llx", (unsigned long long)app_id);
     if (!stage_image(&x, x.game_npdm, x.game_npdm_size, STAGE_NPDM_PAD, &code, &code_size, err, errn)) goto done;
     stage_exefs_free(&x);
@@ -666,6 +673,11 @@ bool nupkg_build(const char *nup_path, const NupHomeStyle *style, char *out_path
         !ivfc_section(&nca[0], romfs, romfs_size))
         goto done;
     nca_finish(&nca[0], NCA_PROGRAM, app_id);
+    if (style && style->program_content_id) {
+        nca[0].name[0] = 0;
+        for (int i = 0; i < 16; i++) snprintf(nca[0].name + strlen(nca[0].name), 3, "%02x", style->program_content_id[i]);
+        strcat(nca[0].name, ".nca");
+    }
 
     control = make_control(n, name, style, app_id, id, display_version, &control_size, err, errn);
     if (!control || !ivfc_section(&nca[1], control, control_size)) goto done;
@@ -683,6 +695,7 @@ bool nupkg_build(const char *nup_path, const NupHomeStyle *style, char *out_path
         uint8_t *r = cnmt + 0x30 + 0x38 * i;
         memcpy(r, nca[i].sha, 32);
         memcpy(r + 0x20, nca[i].sha, 16);
+        if (!i && style && style->program_content_id) memcpy(r + 0x20, style->program_content_id, 16);
         wr32(r + 0x30, (uint32_t)nca[i].size);
         r[0x34] = (uint8_t)(nca[i].size >> 32);
         r[0x36] = i ? CONTENT_CONTROL : CONTENT_PROGRAM;
@@ -736,6 +749,17 @@ done:
     free(meta);
     free(head);
     nup_close(n);
+    return ok;
+}
+
+bool nupkg_build(const char *nup_path, const NupHomeStyle *style, char *out_path, size_t outn,
+                 ProgressFn cb, char *err, size_t errn) {
+    VfsFile *in = vfs_open(VFS_SD, nup_path, false);
+    if (!in) {
+        snprintf(err, errn, "The .nup cannot be opened (%s).", vfs_last_error());
+        return false;
+    }
+    bool ok = nupkg_build_reader(vfs_cb, in, (uint64_t)vfs_size(in), nup_path, style, out_path, outn, cb, err, errn);
     vfs_close(in);
     return ok;
 }

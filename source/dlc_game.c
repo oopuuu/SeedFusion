@@ -559,7 +559,8 @@ bool dlc_same_id(uint64_t a, uint64_t b, uint64_t game_id) {
 
 static bool dlc_add_set(const char *const *paths, int npaths, bool strict, const char *keys_path, const char *folder,
                         const char *game_dir, uint64_t program_id, int64_t version_code, const char *const *siblings,
-                        int nsiblings, ProgressFn cb, DlcResult *out, char *err, size_t errn) {
+                        int nsiblings, ProgressFn cb, Nup *stream_nup, DlcStreamFn stream_fn, void *stream_user,
+                        DlcResult *out, char *err, size_t errn) {
     memset(out, 0, sizeof(*out));
     bool ok = false, header_written = false;
     char *keys = NULL, *ini = NULL, *list = NULL, *signed_list = NULL, *ids_text = NULL, *signed_ids = NULL;
@@ -613,28 +614,28 @@ static bool dlc_add_set(const char *const *paths, int npaths, bool strict, const
         const char *base = strrchr(paths[k], '/');
         const char *short_name = base ? base + 1 : paths[k];
         if (cb && npaths > 1) cb(0.01f + 0.02f * (float)k / (float)npaths, "Reading the add-on content…");
-        VfsFile *nf = vfs_open(VFS_SD, paths[k], false);
-        if (!nf) {
+        VfsFile *nf = stream_nup ? NULL : vfs_open(VFS_SD, paths[k], false);
+        if (!stream_nup && !nf) {
             char e[400];
             snprintf(e, sizeof(e), "%s could not be opened.", paths[k]);
             if (strict) { snprintf(err, errn, "%s", e); goto out; }
             skip_note(out, e);
             continue;
         }
-        bool is_nup = is_nup_file(nf);
-        Nup *nup = NULL;
+        bool is_nup = stream_nup != NULL || is_nup_file(nf);
+        Nup *nup = stream_nup;
         int sub_count = 1;
         char open_err[400] = "";
         if (is_nup) {
             char e2[300];
-            nup = nup_open(vfs_cb, nf, (uint64_t)vfs_size(nf), e2, sizeof(e2));
+            nup = stream_nup ? stream_nup : nup_open(vfs_cb, nf, (uint64_t)vfs_size(nf), e2, sizeof(e2));
             if (!nup) {
                 if (strict) snprintf(open_err, sizeof(open_err), "%s", e2);
                 else snprintf(open_err, sizeof(open_err), "%s: %s", short_name, e2);
             } else {
                 sub_count = nup_addon_count(nup);
                 if (!sub_count) {
-                    nup_close(nup);
+                    if (!stream_nup) nup_close(nup);
                     nup = NULL;
                     if (strict) snprintf(open_err, sizeof(open_err), "This .nup holds a game, not DLC.");
                     else snprintf(open_err, sizeof(open_err), "%s: This .nup holds a game, not DLC.", short_name);
@@ -642,15 +643,15 @@ static bool dlc_add_set(const char *const *paths, int npaths, bool strict, const
             }
         }
         if (open_err[0]) {
-            vfs_close(nf);
+            if (nf) vfs_close(nf);
             if (strict) { snprintf(err, errn, "%s", open_err); goto out; }
             skip_note(out, open_err);
             continue;
         }
         for (int a = 0; a < sub_count; a++) {
             if (!grow_packs(&np, &np_cap, npacks + 1)) {
-                if (nup && a == 0) nup_close(nup);
-                vfs_close(nf);
+                if (nup && a == 0 && !stream_nup) nup_close(nup);
+                if (nf) vfs_close(nf);
                 snprintf(err, errn, "Not enough memory.");
                 goto out;
             }
@@ -660,7 +661,7 @@ static bool dlc_add_set(const char *const *paths, int npaths, bool strict, const
             snprintf(p->name, sizeof(p->name), "%s", short_name);
             if (nup) {
                 p->nup = nup;
-                p->owns_nup = (a == 0);
+                p->owns_nup = !stream_nup && (a == 0);
             }
             char e[400] = "", why[300] = "";
             bool read_ok = nup ? nup_pack_fill(nup, nup_addon(nup, a), p, why, sizeof(why))
@@ -702,14 +703,14 @@ static bool dlc_add_set(const char *const *paths, int npaths, bool strict, const
                 else if (twice) snprintf(e, sizeof(e), "%s is on the card twice; it goes in once.", p->name);
             }
             if (e[0]) {
-                if (strict) { vfs_close(nf); snprintf(err, errn, "%s", e); goto out; }
+                if (strict) { if (nf) vfs_close(nf); snprintf(err, errn, "%s", e); goto out; }
                 skip_note(out, e);
                 continue;
             }
             p->take = true;
             nnew++;
         }
-        vfs_close(nf);
+        if (nf) vfs_close(nf);
     }
     if (!nnew) {
         snprintf(err, errn, "None of them could be added. %s", out->skipped);
@@ -717,6 +718,15 @@ static bool dlc_add_set(const char *const *paths, int npaths, bool strict, const
     }
     rf = vfs_open(VFS_SD, romfs, true);
     int64_t romfs_size = rf ? vfs_size(rf) : -1;
+    if (stream_nup && !nids) {
+        uint64_t logical = 0;
+        char le[200];
+        if (!nup_romfs_size(stream_nup, nup_newest(stream_nup), &logical, le, sizeof(le))) {
+            snprintf(err, errn, "The streamed base RomFS size could not be calculated: %s", le);
+            goto out;
+        }
+        romfs_size = (int64_t)logical;
+    }
     if (!rf || romfs_size < 0x50 || !read_at(rf, 0, old_header, 0x50)) {
         snprintf(err, errn, "The game's romfs.bin could not be opened for writing: %s", vfs_last_error());
         goto out;
@@ -856,8 +866,10 @@ static bool dlc_add_set(const char *const *paths, int npaths, bool strict, const
         goto out;
     }
 
+    if (stream_fn && !stream_fn(&plan, files, count, rf, stream_user, err, errn)) goto undo;
+    if (stream_fn) header_written = true;
     if (cb) cb(0.82f, "Appending the add-on content to romfs.bin…");
-    {
+    if (!stream_fn) {
         uint8_t want[32], got[32], head[0x50];
         bool w = true;
         int64_t cursor = romfs_size;
@@ -1070,14 +1082,43 @@ bool dlc_add(const char *nsp_path, const char *keys_path, const char *folder, co
              int64_t version_code, const char *const *siblings, int nsiblings, ProgressFn cb, DlcResult *out, char *err,
              size_t errn) {
     return dlc_add_set(&nsp_path, 1, true, keys_path, folder, game_dir, program_id, version_code, siblings, nsiblings, cb,
-                       out, err, errn);
+                       NULL, NULL, NULL, out, err, errn);
 }
 
 bool dlc_add_many(const char *const *nsp_paths, int npaths, const char *keys_path, const char *folder,
                   const char *game_dir, uint64_t program_id, int64_t version_code, const char *const *siblings,
                   int nsiblings, ProgressFn cb, DlcResult *out, char *err, size_t errn) {
     return dlc_add_set(nsp_paths, npaths, false, keys_path, folder, game_dir, program_id, version_code, siblings,
-                       nsiblings, cb, out, err, errn);
+                       nsiblings, cb, NULL, NULL, NULL, out, err, errn);
+}
+
+bool dlc_add_many_stream(const char *const *nsp_paths, int npaths, const char *keys_path, const char *folder,
+                         const char *game_dir, uint64_t program_id, int64_t version_code, const char *const *siblings,
+                         int nsiblings, ProgressFn cb, Nup *stream_nup, DlcStreamFn stream_fn, void *stream_user,
+                         DlcResult *out, char *err, size_t errn) {
+    return dlc_add_set(nsp_paths, npaths, false, keys_path, folder, game_dir, program_id, version_code, siblings,
+                       nsiblings, cb, stream_nup, stream_fn, stream_user, out, err, errn);
+}
+
+bool dlc_patch_exefs_only(const char *exefs_path, const int *indices, int count,
+                          ProgressFn cb, char *err, size_t errn) {
+    if (!exefs_path || count <= 0) return true;
+    char part[320];
+    snprintf(part, sizeof(part), "%s.aocpart", exefs_path);
+    uint8_t digest[32];
+    int64_t out_size = 0;
+    DlcResult res = {0};
+    if (!patch_image(exefs_path, part, indices, count, digest, &out_size, &res, cb, 0.0f, 1.0f, err, errn)) {
+        vfs_delete(VFS_SD, part);
+        return false;
+    }
+    vfs_delete(VFS_SD, exefs_path);
+    if (vfs_rename(VFS_SD, part, exefs_path) != 0) {
+        snprintf(err, errn, "%s could not be replaced (%s).", exefs_path, vfs_last_error());
+        vfs_delete(VFS_SD, part);
+        return false;
+    }
+    return true;
 }
 
 bool dlc_none(const char *folder, const char *game_dir, bool *done, char *err, size_t errn) {

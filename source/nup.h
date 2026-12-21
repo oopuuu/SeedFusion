@@ -15,11 +15,16 @@ typedef struct {
     bool addon;
     bool merged_romfs;
     uint32_t root, exefs, romfs;
+    uint64_t record_offset;
+    uint32_t record_size;
 } NupTitle;
 
-#define NUP_NONE 0xFFFFFFFFu
-
 typedef struct Nup Nup;
+
+uint32_t nup_exefs_span_count(const Nup *n, const NupTitle *t);
+bool nup_exefs_span(const Nup *n, const NupTitle *t, uint32_t index, uint64_t *off, uint64_t *stored);
+
+#define NUP_NONE 0xFFFFFFFFu
 
 bool nup_is_name(const char *path);
 bool nup_is_header(const uint8_t *h, size_t n);
@@ -53,12 +58,28 @@ void nup_field_text(NupField field, char *out, size_t outn);
 NupField nup_preferred_name(NupField list);
 NupField nup_localized(NupField list, const char *tag, size_t len, const char *alias);
 bool nup_exefs(Nup *n, const NupTitle *t, uint64_t program_id, StageExefs *out, char *err, size_t errn);
+bool nup_exefs_image_capacity(const Nup *n, const NupTitle *t, uint64_t *size, char *err, size_t errn);
 uint32_t nup_name_hash(uint32_t parent, const uint8_t *name, size_t len);
 uint32_t nup_hash_count(uint32_t entries);
 bool nup_romfs_size(Nup *n, const NupTitle *t, uint64_t *size, char *err, size_t errn);
-bool nup_romfs(VfsRoot root, Nup *n, const NupTitle *t, const char *path, ProgressFn cb, RomfsResult *out, char *err,
-               size_t errn);
+bool nup_romfs_meta(Nup *n, const NupTitle *t, uint8_t header_out[0x50], uint64_t *tail_at,
+                    uint8_t **tail_out, size_t *tail_size, uint64_t *total_out, char *err, size_t errn);
 typedef int (*NupWriteFn)(void *user, uint64_t off, const void *buf, size_t n);
 typedef bool (*NupCopyFn)(void *user, uint64_t done, uint64_t total);
+
+typedef struct {
+    const NupTitle *title;
+    NupWriteFn write;
+    void *user;
+    uint64_t to;
+    uint8_t *sha256;
+} NupRomfsOutput;
+
+bool nup_romfs(VfsRoot root, Nup *n, const NupTitle *t, const char *path, ProgressFn cb, RomfsResult *out, char *err,
+               size_t errn);
+bool nup_romfs_extra(VfsRoot root, Nup *n, const NupTitle *t, const char *path, NupWriteFn extra, void *extra_user,
+                     ProgressFn cb, RomfsResult *out, char *err, size_t errn);
+bool nup_romfs_write_multi(Nup *n, const NupRomfsOutput *outputs, size_t output_count, NupCopyFn copy, void *user,
+                           char *err, size_t errn);
 bool nup_romfs_write(Nup *n, const NupTitle *t, NupWriteFn write, void *wuser, uint64_t to, uint8_t sha_out[32],
                      NupCopyFn progress, void *puser, char *err, size_t errn);

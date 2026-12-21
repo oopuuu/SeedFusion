@@ -8,15 +8,19 @@
 #include <switch.h>
 #include <switch/kernel/svc.h>
 
+#include "aoc.h"
 #include "convert.h"
+#include "dlc_game.h"
 #include "home.h"
+#include "home_prebuild.h"
 #include "gfx.h"
 #include "i18n.h"
-#include "i18n.h"
 #include "model.h"
+#include "mtpbridge.h"
 #include "nsp.h"
 #include "nup.h"
 #include "nupkg.h"
+#include "stage.h"
 #include "titleinfo.h"
 #include "users.h"
 #include "util.h"
@@ -711,7 +715,7 @@ static void draw_dialog(void) {
                : U.dlg == DLG_HOME_PICK ? 58 * (U.home_pick_count < HOST_ROWS ? U.home_pick_count : HOST_ROWS) + 40
                : U.dlg == DLG_HOME_ACTION ? 58 * 7 + 40
                : U.dlg == DLG_LINK ? 58 * (U.link_rows < HOST_ROWS ? U.link_rows : HOST_ROWS) + 40
-               : U.dlg == DLG_USB_TARGET ? 58 * 2 + 40
+               : U.dlg == DLG_USB_TARGET ? 58 * 3 + 40
                : U.dlg == DLG_LANG ? 58 * 4 + 40
                : U.dlg == DLG_CHEATS ? 58 * (cheat_dlg_count() < HOST_ROWS ? cheat_dlg_count() : HOST_ROWS) + 40
                : text_h(FONT_BODY, w - pad * 2, U.dlg_body);
@@ -910,12 +914,20 @@ static void draw_dialog(void) {
         char free_s[32];
         if (free_now > 0) fmt_bytes((uint64_t)free_now, free_s, sizeof(free_s));
         else snprintf(free_s, sizeof(free_s), "读不到");
-        char sub0[240];
+        char sub0[240], sub2[240];
         snprintf(sub0, sizeof(sub0), "直接写在盘上（盘剩 %s），卡上不占空间，比卡还大的游戏也能转。", free_s);
+        if (U.home_where_ok[HOME_NAND] && U.home_where_free[HOME_NAND] > 0) {
+            char nand_s[32];
+            fmt_bytes((uint64_t)U.home_where_free[HOME_NAND], nand_s, sizeof(nand_s));
+            snprintf(sub2, sizeof(sub2), "直接安装到机身内存（剩 %s），不占 SD 卡双倍空间。", nand_s);
+        } else {
+            snprintf(sub2, sizeof(sub2), "机身内存暂不可用：%s",
+                     U.home_where_why[HOME_NAND][0] ? U.home_where_why[HOME_NAND] : "无法访问");
+        }
         gfx_text_ellipsis(FONT_SMALL, r.x + pad, y, w - pad * 2, C_DIM, U.dlg_body);
-        const char *labels[2] = {"转换至 U 盘", "转换至 SD 卡"};
-        const char *subs[2] = {sub0, "转进 SD 卡的库；盘上这个包原样留着。转完在库页里跑。"};
-        for (int i = 0; i < 2; i++) {
+        const char *labels[3] = {"转换至 U 盘", "转换至 SD 卡", "直装至机身内存"};
+        const char *subs[3] = {sub0, "转进 SD 卡的库；盘上这个包原样留着。转完在库页里跑。", sub2};
+        for (int i = 0; i < 3; i++) {
             Rect row = {r.x + pad, y + 32 + 58 * i, w - pad * 2, 52};
             card_row(row, i == U.usb_tgt_sel, false);
             gfx_text_ellipsis(FONT_BODY_BOLD, row.x + 16, row.y + 4, row.w - 32, C_TEXT, labels[i]);
@@ -923,8 +935,8 @@ static void draw_dialog(void) {
         }
         bx -= hint_w("B", "取消");
         hint(bx, by, "B", "取消");
-        bx -= 28 + hint_w("A", "开始转换");
-        hint(bx, by, "A", "开始转换");
+        bx -= 28 + hint_w("A", "确定");
+        hint(bx, by, "A", "确定");
         return;
     }
     if (U.dlg == DLG_LANG) {
@@ -1431,6 +1443,258 @@ out:
     U.home_nup[0] = 0;
 }
 
+typedef struct {
+    const uint8_t *hdr;
+    uint64_t tail_at;
+    const uint8_t *tail;
+    size_t tail_size;
+    uint64_t total;
+} UiMemRomfsCtx;
+
+static int ui_mem_romfs_read(void *user, uint64_t off, void *buf, size_t n) {
+    const UiMemRomfsCtx *c = (const UiMemRomfsCtx *)user;
+    if (!c || off + n > c->total) return -1;
+    if (off + n <= 0x50) {
+        memcpy(buf, c->hdr + off, n);
+        return 0;
+    }
+    if (off >= c->tail_at && off + n <= c->tail_at + c->tail_size) {
+        memcpy(buf, c->tail + (off - c->tail_at), n);
+        return 0;
+    }
+    return -1;
+}
+
+typedef struct {
+    HomePrebuild *pb;
+    const uint8_t *new_hdr;
+} UiHeaderReplaceCtx;
+
+static int ui_header_replace_sink(void *user, uint64_t off, const void *buf, size_t n) {
+    UiHeaderReplaceCtx *c = (UiHeaderReplaceCtx *)user;
+    if (off < 0x50) {
+        size_t h = (size_t)(0x50 - off);
+        if (h > n) h = n;
+        if (home_prebuild_write(c->pb, off, c->new_hdr + off, h)) return -1;
+        if (n > h && home_prebuild_write(c->pb, off + h, (const uint8_t *)buf + h, n - h)) return -1;
+        return 0;
+    }
+    return home_prebuild_write(c->pb, off, buf, n);
+}
+
+static int ui_prebuild_romfs_sink(void *user, uint64_t off, const void *buf, size_t n) {
+    return home_prebuild_write(user, off, buf, n);
+}
+
+static bool ui_nand_copy_cb(void *user, uint64_t done, uint64_t total) {
+    (void)user;
+    char txt[128];
+    snprintf(txt, sizeof(txt), "直装至机身内存 (%.2f / %.2f GB)", (double)done / 1e9, (double)total / 1e9);
+    return step_progress(total ? (float)((double)done / (double)total) : -1.0f, txt);
+}
+
+static bool ui_nup_uncompressed_romfs(const char *nup_path, uint64_t program_id, uint64_t base_romfs_size,
+                                      uint64_t *out_total) {
+    VfsFile *f = vfs_open(VFS_SD, nup_path, false);
+    if (!f) return false;
+    char e[128];
+    Nup *n = nup_open(ui_nup_read, f, (uint64_t)vfs_size(f), e, sizeof(e));
+    if (!n) {
+        vfs_close(f);
+        return false;
+    }
+    uint64_t total = base_romfs_size;
+    int na = nup_addon_count(n);
+    for (int i = 0; i < na; i++) {
+        const NupTitle *at = nup_addon(n, i);
+        uint64_t application = at ? (at->title_id & ~0xFFFull) - 0x1000 : 0;
+        uint64_t asz = 0;
+        if (at && dlc_for_game(application, program_id) && nup_romfs_size(n, at, &asz, e, sizeof(e))) {
+            total += asz;
+        }
+    }
+    nup_close(n);
+    vfs_close(f);
+    *out_total = total;
+    return true;
+}
+
+static bool home_add_nup_direct_nand(const HomeTarget *t0, uint64_t app, HomeInstall *res, char *conv_warn,
+                                     size_t conv_warn_n, char *err, size_t errn) {
+    Library *L = &U.lib;
+    if (conv_warn && conv_warn_n) conv_warn[0] = 0;
+    if (!convert_plan(L, U.home_nup, NULL, U.keys_path, &U.plan, err, errn)) return false;
+
+    int pi = plan_preferred_program(&U.plan, app);
+    ConvertProgram *cp = &U.plan.programs[pi];
+    if (U.hs_id == (app & ~0xfffull)) {
+        if (U.hs_name[0] && name_is_publisher(cp->name, U.hs_publisher))
+            snprintf(cp->name, sizeof(cp->name), "%s", U.hs_name);
+        snprintf(cp->publisher, sizeof(cp->publisher), "%s", U.hs_publisher);
+    }
+
+    char gdir[SS_PATH_MAX + 32], exefs[SS_PATH_MAX + 64], romfs_unused[SS_PATH_MAX + 64];
+    snprintf(gdir, sizeof(gdir), "%s/%016llx", GAMES_DIR, (unsigned long long)cp->program_id);
+    bool gdir_existed = vfs_stat(VFS_SD, gdir, NULL, NULL) == 0;
+    snprintf(exefs, sizeof(exefs), "%s/exefs.nsp", gdir);
+    snprintf(romfs_unused, sizeof(romfs_unused), "%s/romfs.bin", gdir);
+
+    ConvertResult cres;
+    memset(&cres, 0, sizeof(cres));
+    g_step_from = 0.0f;
+    g_step_to = 0.10f;
+    if (!convert_run_exefs_only(L, &U.plan, pi, false, U.keys_path, step_progress, &cres, err, errn)) {
+        if (!gdir_existed && vfs_stat(VFS_SD, gdir, NULL, NULL) == 0) vfs_rmtree(VFS_SD, gdir);
+        return false;
+    }
+    if (conv_warn && conv_warn_n && cres.warnings[0]) snprintf(conv_warn, conv_warn_n, "\n\n%s", cres.warnings);
+
+    VfsFile *nf = vfs_open(VFS_SD, U.home_nup, false);
+    Nup *nup = nf ? nup_open(ui_nup_read, nf, (uint64_t)vfs_size(nf), err, errn) : NULL;
+    if (!nup) {
+        if (nf) vfs_close(nf);
+        if (!err[0]) snprintf(err, errn, "Could not open .nup file.");
+        if (!gdir_existed && vfs_stat(VFS_SD, gdir, NULL, NULL) == 0) vfs_rmtree(VFS_SD, gdir);
+        return false;
+    }
+
+    const NupTitle *nt = nup_newest(nup);
+    int addon_count = nup_addon_count(nup);
+    uint64_t final_romfs_size = cp->romfs_size;
+
+    const NupTitle **addon_t = NULL;
+    int *addon_idx = NULL;
+    RomfsNewFile *aoc_files = NULL;
+    uint8_t base_hdr[0x50] = {0};
+    uint64_t base_tail_at = 0, base_total = 0;
+    uint8_t *base_tail = NULL;
+    size_t base_tail_size = 0;
+    RomfsPlan rplan;
+    memset(&rplan, 0, sizeof(rplan));
+    HomePrebuild *prebuild = NULL;
+    char stub[96] = "";
+    bool ok = false;
+
+    if (addon_count > 0) {
+        addon_t = calloc((size_t)addon_count, sizeof(*addon_t));
+        addon_idx = calloc((size_t)addon_count, sizeof(*addon_idx));
+        aoc_files = calloc((size_t)addon_count, sizeof(*aoc_files));
+        char (*aoc_names)[16] = calloc((size_t)addon_count, 16);
+        if (!addon_t || !addon_idx || !aoc_files || !aoc_names) {
+            free(aoc_names);
+            snprintf(err, errn, "Not enough memory for bundled add-on plan.");
+            goto cleanup;
+        }
+        for (int i = 0; i < addon_count; i++) {
+            const NupTitle *at = nup_addon(nup, i);
+            uint64_t application = at ? (at->title_id & ~0xFFFull) - 0x1000 : 0;
+            int idx = at ? (int)((int64_t)at->title_id - (int64_t)(application + 0x1000)) : -1;
+            uint64_t asz = 0;
+            if (!at || !dlc_for_game(application, cp->program_id) || idx < 0 || idx > AOC_MAX_INDEX ||
+                !nup_romfs_size(nup, at, &asz, err, errn)) {
+                free(aoc_names);
+                if (!err[0]) snprintf(err, errn, "Bundled add-on in .nup is invalid.");
+                goto cleanup;
+            }
+            addon_t[i] = at;
+            addon_idx[i] = idx;
+            aoc_files[i].size = (size_t)asz;
+        }
+        for (int i = 1; i < addon_count; i++) {
+            for (int j = i; j > 0 && addon_idx[j] < addon_idx[j - 1]; j--) {
+                int ti = addon_idx[j]; addon_idx[j] = addon_idx[j - 1]; addon_idx[j - 1] = ti;
+                const NupTitle *tt = addon_t[j]; addon_t[j] = addon_t[j - 1]; addon_t[j - 1] = tt;
+                size_t ts = aoc_files[j].size; aoc_files[j].size = aoc_files[j - 1].size; aoc_files[j - 1].size = ts;
+            }
+        }
+        for (int i = 0; i < addon_count; i++) {
+            aoc_image_name(addon_idx[i], aoc_names[i]);
+            aoc_files[i].name = aoc_names[i];
+        }
+        if (!dlc_patch_exefs_only(exefs, addon_idx, addon_count, step_progress, err, errn) ||
+            !nup_romfs_meta(nup, nt, base_hdr, &base_tail_at, &base_tail, &base_tail_size, &base_total, err, errn)) {
+            free(aoc_names);
+            goto cleanup;
+        }
+        UiMemRomfsCtx mctx = {base_hdr, base_tail_at, base_tail, base_tail_size, base_total};
+        uint64_t append_at = (base_total + 15) & ~15ull;
+        if (!romfs_plan(ui_mem_romfs_read, &mctx, base_hdr, append_at, AOC_DIRECTORY, aoc_files, addon_count,
+                        &rplan, err, errn)) {
+            free(aoc_names);
+            goto cleanup;
+        }
+        free(aoc_names);
+        final_romfs_size = rplan.new_size;
+    }
+
+    int64_t exefs_sz = 0;
+    if (vfs_stat(VFS_SD, exefs, NULL, &exefs_sz) != 0 || exefs_sz <= 0) {
+        snprintf(err, errn, "Temporary exefs.nsp could not be read.");
+        goto cleanup;
+    }
+
+    prebuild = home_prebuild_start(HOME_NAND, cp->program_id, final_romfs_size, (uint64_t)exefs_sz, err, errn);
+    if (!prebuild) goto cleanup;
+
+    g_step_from = 0.10f;
+    g_step_to = 0.90f;
+    uint8_t sha[32];
+    bool wrote = false;
+    if (addon_count == 0) {
+        wrote = nup_romfs_write(nup, nt, ui_prebuild_romfs_sink, prebuild, 0, sha, ui_nand_copy_cb, NULL, err, errn);
+    } else {
+        UiHeaderReplaceCtx hctx = {prebuild, rplan.new_header};
+        wrote = nup_romfs_write(nup, nt, ui_header_replace_sink, &hctx, 0, sha, ui_nand_copy_cb, NULL, err, errn);
+        for (int i = 0; wrote && i < addon_count; i++) {
+            wrote = nup_romfs_write(nup, addon_t[i], ui_prebuild_romfs_sink, prebuild, rplan.file_offset[i],
+                                    sha, ui_nand_copy_cb, NULL, err, errn);
+        }
+        if (wrote && home_prebuild_write(prebuild, rplan.tail_at, rplan.tail, rplan.tail_size)) {
+            snprintf(err, errn, "%s", home_prebuild_error(prebuild));
+            wrote = false;
+        }
+    }
+    if (!wrote || !home_prebuild_finish_data(prebuild, err, errn)) goto cleanup;
+
+    nup_close(nup); nup = NULL;
+    vfs_close(nf); nf = NULL;
+
+    NupHomeStyle style = {
+        .name = U.hs_name,
+        .name_typed = U.hs_name_typed,
+        .publisher = U.hs_publisher,
+        .icon = U.hs_icon,
+        .icon_size = U.hs_icon_n,
+        .lookup_id = U.hs_id,
+        .store_languages = U.hs_store_languages,
+        .program_content_id = home_prebuild_content_id(prebuild),
+    };
+    g_step_from = 0.90f;
+    g_step_to = 0.93f;
+    if (!nupkg_build(U.home_nup, &style, stub, sizeof(stub), step_progress, err, errn)) goto cleanup;
+
+    HomeTarget t = *t0;
+    t.exefs = exefs;
+    t.romfs = romfs_unused;
+    t.prebuild = prebuild;
+    g_step_from = 0.93f;
+    g_step_to = 1.0f;
+    ok = home_install(stub, NULL, U.keys_path, &t, NULL, 0, step_progress, res, err, errn);
+
+cleanup:
+    romfs_plan_free(&rplan);
+    free(base_tail);
+    free(aoc_files);
+    free(addon_idx);
+    free(addon_t);
+    if (nup) nup_close(nup);
+    if (nf) vfs_close(nf);
+    if (prebuild) home_prebuild_destroy(prebuild, !ok);
+    if (stub[0]) vfs_delete(VFS_SD, stub);
+    if (!gdir_existed && vfs_stat(VFS_SD, gdir, NULL, NULL) == 0) vfs_rmtree(VFS_SD, gdir);
+    return ok;
+}
+
 static void home_add_full(const HomeTarget *t0) {
     Library *L = &U.lib;
     HomeTarget t = *t0;
@@ -1448,24 +1712,32 @@ static void home_add_full(const HomeTarget *t0) {
         goto out;
     }
     reload();
-    g_step_from = 0;
-    g_step_to = t.files == HOME_FILES_LIBRARY ? 0.4f : 0;
-    if (t.files == HOME_FILES_LIBRARY && !home_to_library(unhosted, &converted, conv_warn, sizeof(conv_warn))) goto out;
-    if (t.files == HOME_FILES_LIBRARY) {
-        int gi = game_by_title(app);
-        if (gi < 0 || !lib_game_files(L, gi, exefs, sizeof(exefs), romfs, sizeof(romfs))) {
-            message(C_BAD, "未能添加", "游戏不在库中。%s",
-                    unhosted ? "\\n\\n其文件已从其宿主移回库中。" : "");
-            goto out;
-        }
-        t.exefs = exefs;
-        t.romfs = romfs;
-    }
+    int gi = game_by_title(app);
+    bool direct_nand = t.where == HOME_NAND && nup && (gi < 0 || !game_has_files(&L->games[gi]));
     HomeInstall res;
-    g_step_from = converted ? 0.4f : 0;
-    g_step_to = 1;
-    bool ok = home_install(U.home_base, home_update_path(), U.keys_path, &t, nup ? NULL : U.hs_icon,
-                           nup ? 0 : U.hs_icon_n, step_progress, &res, err, sizeof(err));
+    bool ok = false;
+    if (direct_nand) {
+        home_stub_drop();
+        ok = home_add_nup_direct_nand(&t, app, &res, conv_warn, sizeof(conv_warn), err, sizeof(err));
+    } else {
+        g_step_from = 0;
+        g_step_to = t.files == HOME_FILES_LIBRARY ? 0.4f : 0;
+        if (t.files == HOME_FILES_LIBRARY && !home_to_library(unhosted, &converted, conv_warn, sizeof(conv_warn))) goto out;
+        if (t.files == HOME_FILES_LIBRARY) {
+            gi = game_by_title(app);
+            if (gi < 0 || !lib_game_files(L, gi, exefs, sizeof(exefs), romfs, sizeof(romfs))) {
+                message(C_BAD, "未能添加", "游戏不在库中。%s",
+                        unhosted ? "\\n\\n其文件已从其宿主移回库中。" : "");
+                goto out;
+            }
+            t.exefs = exefs;
+            t.romfs = romfs;
+        }
+        g_step_from = converted ? 0.4f : 0;
+        g_step_to = 1;
+        ok = home_install(U.home_base, home_update_path(), U.keys_path, &t, nup ? NULL : U.hs_icon,
+                          nup ? 0 : U.hs_icon_n, step_progress, &res, err, sizeof(err));
+    }
     char hidden[400] = "";
     if (ok) hide_notice(&res, hidden, sizeof(hidden));
     reload();
@@ -1474,7 +1746,7 @@ static void home_add_full(const HomeTarget *t0) {
     else message(conv_warn[0] ? C_WARN : C_ACCENT, "已添加到主页",
                  "%s 已在主菜单，全部内容位于 %s。%s\\n\\n它在该处拥有独立存档，与 SeedSwap 分开。%s%s%s%s", res.name, home_where_name(res.where), home_start_note(), hidden,
                  res.icon < 0 ? "\\n\\n使用文件自带图标：新图标未能写入。" : "",
-                 nup ? "\\n\\n库中的副本对此不再需要（在库中按 Y 删除）。" : "", conv_warn);
+                 nup && !direct_nand ? "\\n\\n库中的副本对此不再需要（在库中按 Y 删除）。" : "", conv_warn);
 out:
     plat_keep_awake(false);
     home_stub_drop();
@@ -3260,10 +3532,12 @@ static void usb_activate(void) {
     if (!g_usb_n) return;
     const VfsEntry *e = &g_usb[g_usb_sel];
     if (!is_package_name(e->name)) return;
+    U.home_where_ok[HOME_NAND] = home_where_ready(HOME_NAND, &U.home_where_free[HOME_NAND],
+                                                  U.home_where_why[HOME_NAND], sizeof(U.home_where_why[HOME_NAND]));
     U.dlg = DLG_USB_TARGET;
     U.dlg_color = C_ACCENT;
     U.usb_tgt_sel = 0;
-    snprintf(U.dlg_title, sizeof(U.dlg_title), "把 %s 转换到哪里？", e->name);
+    snprintf(U.dlg_title, sizeof(U.dlg_title), "把 %s 转换/安装到哪里？", e->name);
     char free_s[32];
     int64_t free_now = usbmsc_free();
     if (free_now > 0) fmt_bytes((uint64_t)free_now, free_s, sizeof(free_s));
@@ -3715,6 +3989,8 @@ static void home_where_line(HomeWhere w, bool convert, char *out, size_t n) {
     if (own)
         snprintf(out, n, "%s: %s%s.%s", name, convert ? "先加入库中并从库中运行" : "从库中运行",
                  t.where == HOME_NAND ? ", with a small part in system memory" : "", fr);
+    else if (w == HOME_NAND && U.home_nup[0] != 0 && convert)
+        snprintf(out, n, "%s：整个游戏，%s，直装机身（不占额外 SD 空间）。%s", name, size, fr);
     else
         snprintf(out, n, "%s：整个游戏，%s%s。%s", name, size,
                  t.files == HOME_FILES_LIBRARY && convert ? "，先加入库中" : "", fr);
@@ -3753,12 +4029,29 @@ static void home_choice_check(HomeWhere w, const NspInfo *dump) {
         c.stub_package = true;
     }
     bool ok = home_check(U.home_base, home_update_path(), U.keys_path, &c, in, why, wn);
+    int gi_check = game_by_title(in->app_id);
+    bool direct_nand = w == HOME_NAND && U.home_nup[0] != 0 && (gi_check < 0 || !game_has_files(&U.lib.games[gi_check]));
+    bool direct_planned = false;
+    char direct_plan_err[400] = "";
     if (ok && t.files == HOME_FILES_LIBRARY) {
         char exefs[SS_PATH_MAX + 80], romfs[SS_PATH_MAX + 80];
         int64_t files = dump->size;
-        int gi = game_by_title(in->app_id);
-        if (gi >= 0 && lib_game_files(&U.lib, gi, exefs, sizeof(exefs), romfs, sizeof(romfs)))
+        if (direct_nand) {
+            direct_planned = convert_plan(&U.lib, U.home_nup, NULL, U.keys_path, &U.plan, direct_plan_err,
+                                          sizeof(direct_plan_err));
+            if (direct_planned) {
+                int pi = plan_preferred_program(&U.plan, in->app_id);
+                uint64_t uncomp = 0;
+                if (ui_nup_uncompressed_romfs(U.home_nup, U.plan.programs[pi].program_id, U.plan.programs[pi].romfs_size,
+                                              &uncomp)) {
+                    files = (int64_t)uncomp;
+                } else {
+                    files = (int64_t)U.plan.programs[pi].romfs_size;
+                }
+            }
+        } else if (gi_check >= 0 && lib_game_files(&U.lib, gi_check, exefs, sizeof(exefs), romfs, sizeof(romfs))) {
             vfs_stat(VFS_SD, romfs, NULL, &files);
+        }
         in->bytes += files;
         in->files_sd = false;
         int64_t room = U.home_where_free[HOME_NAND] + home_where_reused(in->app_id, HOME_NAND);
@@ -3770,7 +4063,22 @@ static void home_choice_check(HomeWhere w, const NspInfo *dump) {
             ok = false;
         }
     }
-    if (ok && (own || t.files == HOME_FILES_LIBRARY)) {
+    if (ok && direct_nand) {
+        const char *b = U.lib.journal_pending ? "上次切换未完成，请先查看 runlog。" : NULL;
+        if (!b && !direct_planned) b = direct_plan_err[0] ? direct_plan_err : "Could not plan .nup conversion.";
+        if (!b) {
+            int64_t sd_free = vfs_free_space(VFS_SD);
+            uint64_t sd_need = STAGE_EXEFS_PAD + (64ull << 20);
+            if (sd_free >= 0 && (uint64_t)sd_free < sd_need) {
+                snprintf(why, wn, "SD 卡需要约 %.0f MB 临时空间，当前仅剩 %.0f MB。",
+                         (double)sd_need / 1e6, (double)sd_free / 1e6);
+                ok = false;
+            }
+        } else {
+            snprintf(why, wn, "%s", b);
+            ok = false;
+        }
+    } else if (ok && (own || t.files == HOME_FILES_LIBRARY)) {
         const char *b = own ? home_nup_blocker(in->app_id)
                       : U.lib.journal_pending ? "上次切换未完成，请先查看 runlog。" : NULL;
         int gi = game_by_title(in->app_id);
@@ -4661,6 +4969,50 @@ static void redraw(void) {
     plat_frame_end();
 }
 
+static void draw_mtp_nand_prompt(void) {
+    if (!seedmtp_nand_prompt_active()) return;
+    char name[160] = "";
+    uint64_t nup_size = 0;
+    int64_t sd_free = -1, nand_free = -1;
+    seedmtp_nand_prompt_info(name, sizeof(name), &nup_size, &sd_free, &nand_free);
+
+    gfx_fill((Rect){0, 0, SCREEN_W, SCREEN_H}, RGBA(0, 0, 0, 175));
+    const int w = 780, h = 360;
+    const int x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
+    Rect box = {x, y, w, h};
+    gfx_round(box, 14, C_DLG);
+    gfx_round_outline(box, 14, 2, C_ACCENT);
+
+    gfx_text(FONT_TITLE, x + 28, y + 24, C_WARN, "该 NUP 文件表在末尾，需借用 SD 卡中转");
+    gfx_text_wrap(FONT_SMALL, x + 28, y + 66, w - 56, 2, C_TEXT, name);
+
+    char a[48], b[48], c[48], line[260];
+    fmt_bytes(nup_size, a, sizeof(a));
+    if (sd_free >= 0) fmt_bytes((uint64_t)sd_free, b, sizeof(b));
+    else snprintf(b, sizeof(b), "未知");
+    if (nand_free >= 0) fmt_bytes((uint64_t)nand_free, c, sizeof(c));
+    else snprintf(c, sizeof(c), "未知");
+    snprintf(line, sizeof(line), "包大小 %s    SD 剩余 %s    机身剩余 %s", a, b, c);
+    gfx_text(FONT_SMALL, x + 28, y + 126, C_ACCENT, line);
+
+    gfx_text_wrap(FONT_SMALL, x + 28, y + 162, w - 56, 4, C_DIM,
+                  "检测到该 .nup 的目录表位于文件末尾，无法单遍流式直装。\n"
+                  "是否临时借用 SD 卡接收此 .nup（不解包 romfs，仅多占约 150 MB），"
+                  "然后直接写入机身内存并在完成后自动删除临时文件？");
+
+    const int bw = 320, bh = 52, by = y + h - 74;
+    Rect btn_cancel = {x + 36, by, bw, bh};
+    Rect btn_ok = {x + w - 36 - bw, by, bw, bh};
+    gfx_round(btn_cancel, 10, C_PANEL2);
+    gfx_round_outline(btn_cancel, 10, 2, C_RULE);
+    gfx_text(FONT_BODY, btn_cancel.x + (bw - gfx_text_width(FONT_BODY, "B 取消")) / 2, by + 13, C_TEXT, "B 取消");
+
+    gfx_round(btn_ok, 10, C_SEL_DLG);
+    gfx_round_outline(btn_ok, 10, 2, C_ACCENT);
+    const char *ok_lbl = "A 借用SD卡直装机身";
+    gfx_text(FONT_BODY, btn_ok.x + (bw - gfx_text_width(FONT_BODY, ok_lbl)) / 2, by + 13, C_ACCENT, ok_lbl);
+}
+
 void ui_draw(void) {
     if (U.dlg == DLG_NONE && lib_cleanup_note()[0]) {
         message(C_ACCENT, "旧加载器已清理", "%s%s", lib_cleanup_note(),
@@ -4685,6 +5037,7 @@ void ui_draw(void) {
             Hint h[] = {{"X", "文件管理器"}, {"A", "挂载"}, {"+", "退出"}};
             draw_footer(h, 3);
         }
+        draw_mtp_nand_prompt();
         return;
     }
     switch (U.tab) {
@@ -4749,6 +5102,7 @@ void ui_draw(void) {
     }
 
     draw_dialog();
+    draw_mtp_nand_prompt();
 }
 
 /* Keep the first frame fast: the card library is shown before the USB drive is
@@ -4865,6 +5219,16 @@ void ui_handle_drag(void) {
 }
 
 bool ui_handle_touch(int x, int y) {
+    if (seedmtp_nand_prompt_active()) {
+        const int w = 780, h = 360;
+        const int px = (SCREEN_W - w) / 2, py = (SCREEN_H - h) / 2;
+        const int bw = 320, bh = 52, by = py + h - 74;
+        Rect btn_cancel = {px + 36, by, bw, bh};
+        Rect btn_ok = {px + w - 36 - bw, by, bw, bh};
+        if (hit_inside(btn_ok, x, y)) seedmtp_nand_prompt_reply(true);
+        else if (hit_inside(btn_cancel, x, y)) seedmtp_nand_prompt_reply(false);
+        return true;
+    }
     if (hit_inside(g_lang_rect, x, y)) {
         i18n_set_english(!i18n_english());
         return true;
@@ -4974,6 +5338,11 @@ bool ui_input(uint64_t b) {
      * does not use, so a message left on screen made + look dead and the only way
      * out was the HOME menu, which reads like a crash. */
     if (b & BTN_PLUS) return false;
+    if (seedmtp_nand_prompt_active()) {
+        if (b & BTN_A) seedmtp_nand_prompt_reply(true);
+        else if (b & BTN_B) seedmtp_nand_prompt_reply(false);
+        return true;
+    }
     if (U.tab == TAB_MTP && (b & BTN_A)) { ui_mtp_start(); return true; }
     if (U.tab == TAB_MTP && (b & BTN_B)) { ui_mtp_stop(); return true; }
     if (U.tab == TAB_MTP && U.dlg == DLG_NONE && (b & BTN_X)) { mtp_open_fm(); return true; }
@@ -5152,9 +5521,15 @@ bool ui_input(uint64_t b) {
     }
     if (U.dlg == DLG_USB_TARGET) {
         int dy = (b & BTN_DOWN ? 1 : 0) - (b & BTN_UP ? 1 : 0);
-        if (dy) U.usb_tgt_sel = (U.usb_tgt_sel + dy + 2) % 2;
+        if (dy) U.usb_tgt_sel = (U.usb_tgt_sel + dy + 3) % 3;
         if ((b & BTN_A) && g_usb_n) {
-            usb_start(&g_usb[g_usb_sel], U.usb_tgt_sel == 0 ? 1 : 0);
+            if (U.usb_tgt_sel == 2 && !U.home_where_ok[HOME_NAND]) {
+                message(C_BAD, "无法安装至机身", "%s",
+                        U.home_where_why[HOME_NAND][0] ? U.home_where_why[HOME_NAND] : "机身内存不可用");
+                return true;
+            }
+            int dst = U.usb_tgt_sel == 0 ? 1 : (U.usb_tgt_sel == 1 ? 0 : 2);
+            usb_start(&g_usb[g_usb_sel], dst);
             U.dlg = DLG_NONE;
         } else if (b & BTN_B) U.dlg = DLG_NONE;
         return true;

@@ -31,12 +31,15 @@ typedef enum {
     HOME_FILES_LIBRARY,
 } HomeFiles;
 
+struct HomePrebuild;
+
 typedef struct {
     HomeWhere where;
     HomeFiles files;
     bool stub_package;
     const char *exefs, *romfs;
     uint32_t store_languages;
+    struct HomePrebuild *prebuild;
 } HomeTarget;
 
 #define HOME_SPARE (64 << 20)

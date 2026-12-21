@@ -2,6 +2,7 @@
 #pragma once
 #include "model.h"
 #include "pkg.h"
+#include "nup.h"
 
 #define CONVERT_MAX_PROGRAMS 256
 
@@ -13,6 +14,7 @@ typedef struct {
     char note[160];
     bool with_update;
     uint64_t romfs_size;
+    uint64_t code_image_size;
     bool romfs_packed;
     int library;
     VersionRelation relation;
@@ -55,8 +57,16 @@ void convert_set_dst(VfsRoot r);
 VfsRoot convert_dst(void);
 const char *convert_dst_where(void);
 
+typedef struct NupStream NupStream;
+
 bool convert_plan(const Library *L, const char *base_path, const char *update_path, const char *keys_path,
                   ConvertPlan *plan, char *err, size_t errn);
+bool convert_plan_stream(const Library *L, NupStream *stream, ConvertPlan *plan, char *err, size_t errn);
 const char *convert_blocker(const Library *L, const ConvertPlan *plan, int program, bool allow_older);
 bool convert_run(Library *L, const ConvertPlan *plan, int program, bool allow_older, const char *keys_path, ProgressFn cb,
                  ConvertResult *res, char *err, size_t errn);
+bool convert_run_stream(Library *L, const ConvertPlan *plan, int program, bool allow_older, const char *keys_path,
+                        NupStream *stream, NupWriteFn tee_write, void *tee_user, bool direct_home, ProgressFn cb,
+                        ConvertResult *res, char *err, size_t errn);
+bool convert_run_exefs_only(Library *L, const ConvertPlan *plan, int program, bool allow_older, const char *keys_path,
+                            ProgressFn cb, ConvertResult *res, char *err, size_t errn);
